@@ -1,0 +1,12 @@
+{
+    "projectName": "PromiseLang",
+    "languages": [ {
+            "id": "promise-lang",
+            "grammar": "src/language/promise-lang.langium",
+            "fileExtensions": [ ".promiselang", ".pl" ],
+            "textMate": {
+                "out": "syntaxes/promise-lang.tmLanguage.json"
+            }
+        } ],
+    "out": "gen/language/generated"
+}
