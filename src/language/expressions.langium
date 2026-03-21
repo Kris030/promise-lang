@@ -6,47 +6,30 @@ terminal FloatLiteral: /\d*\.\d+/;
 terminal IntLiteral returns number: /\d+/;
 
 terminal CharLiteral: /'(\\[nrt0\\]|[^\n\r\\])'/;
-terminal StringLiteral: /r?z?"[^\n\r]*"/;
+
+// TODO: without negative lookbehind
+terminal StringLiteral: /(rz|zr|z|r)?"([^\n\r]|\\")*?(?<!\\)"/;
+
+terminal ID: /[_a-zA-Z][\w_]*/;
 
 // TODO: MemberAccessExpr
 // TODO: IndexerExpr
+// TODO: from expr
+FunctionCall:
+    func=[FunctionDefinition] 
+    (
+        '(' ')' |
+        '(' args+=Expression (',' args+=Expression)* ','? ')'
+    )
+;
 
 Expression:
     PrefixUnaryExpr |
-    PostfixExpr     |
     BinaryExpr
 ;
 
-// PostfixExpr:
-//     PrimaryExpr ({infer PostfixExpr.left=current} suffixes+=PostfixExprSuffix)*
-// ;
-
-// PostfixExprSuffix:
-//     MemberAccessExprSuffix |
-//     CallExprSuffix         |
-//     IndexerExprSuffix
-// ;
-
-// MemberAccessExprSuffix:
-//     '.' member=[StructMemberDeclaration]
-// ;
-
-// CallExprSuffix:
-//     '(' ')' |
-//     '(' args+=Expression (',' args+=Expression)* ','? ')'
-// ;
-
-// IndexerExprSuffix:
-//     '[' index=Expression ']'
-// ;
-
-// PrefixUnaryExpr:
-//     op=('!' | '~' | '+' | '-')
-//     expr=Expression
-// ;
-
 // infix BinaryExpr on PrimaryExpr:
-infix BinaryExpr on PostfixExpr:
+infix BinaryExpr on PrimaryExpression:
     '*' | '/' | '%'
     > '+' | '-'
     > '>>' | '<<'
@@ -59,14 +42,24 @@ infix BinaryExpr on PostfixExpr:
     > '..' | '..='
 ;
 
-PrimaryExpr infers Expression:
-    '(' Expression ')' |
-    Literal            |
-    PathExpression
+PrimaryExpression infers Expression:
+    '(' Expression ')'     |
+    PromiseCheckExpression |
+    PathExpression         |
+    FunctionCall           |
+    Literal
 ;
 
+terminal PromiseSubjectVariable: '$';
+
+// TODO: remove common prefixes
 PathExpression:
-    variable=([VariableDeclaration] | [FunctionParameter])
+    variable=(
+        [NamedPromiseDeclarationParameter] |
+        [VariableDeclaration]              |
+        [FunctionParameter]
+    ) |
+    promiseSubject?=PromiseSubjectVariable
 ;
 
 Literal:
@@ -75,7 +68,7 @@ Literal:
     CharLiteral    |
     StringLiteral  |
     BooleanLiteral |
-    StructLiteral |
+    StructLiteral  |
     ArrayLiteral
 ;
 
@@ -101,25 +94,6 @@ PrefixUnaryExpr:
     expr=Expression
 ;
 
-PostfixExpr infers Expression:
-    PrimaryExpr ({infer PostfixExpr.left=current} suffixes+=PostfixSuffix)*
-;
-
-PostfixSuffix:
-    MemberAccessSuffix |
-    CallSuffix         |
-    IndexerSuffix
-;
-
-MemberAccessSuffix:
-    '.' member=[StructMemberDeclaration]
-;
-
-CallSuffix:
-    '(' ')' |
-    '(' args+=Expression (',' args+=Expression)* ','? ')'
-;
-
-IndexerSuffix:
-    '[' index=Expression ']'
+PromiseCheckExpression:
+    '#' var=PathExpression ('?' promises+=[NamedPromiseDeclaration:ID])+
 ;

@@ -27,6 +27,11 @@ struct Vec2 {
     y: f32,
 }
 
+promise u8 eq(v: u8) => $ == v;
+
+promise u8 positive1 => $ > 0;
+promise u8 positive2 { $ > 0 }
+promise u8 between(s: u8, e: u8) { s <= $ && $ <= e }
 
 fn test1() {
 }
@@ -40,7 +45,7 @@ fn mul(a: f32, b: f32) {
 }
 
 fn main(argc: usize, argv: [char; 123]) {
-    let foo: i32 = 1;
+    let foo: i32#positive1#between(1, 2) = 1;
     let bar: bool = rz"'0'";
     let baz: Vec2 = mulvec(3.14, Vec2 { x: 1.2, y: 3.4, }, );
     let bazz: f32 = mul(3.14, 2);
@@ -49,6 +54,10 @@ fn main(argc: usize, argv: [char; 123]) {
     foo = 2;
 
     let arr: [u8; 128] = [ 1, "asd", Vec2 { x: 0, y: 0, }, ];
+
+    if #foo?positive1?positive2 {
+        
+    }
 
     loop {
         if (1 * foo == 1 / 3) {

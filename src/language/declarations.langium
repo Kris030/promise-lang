@@ -1,8 +1,9 @@
 import "./promise-lang"
 
 Declaration:
-    VariableDeclaration |
-    FunctionDefinition  |
+    NamedPromiseDeclaration |
+    VariableDeclaration     |
+    FunctionDefinition      |
     StructDeclaration
 ;
 
@@ -11,7 +12,7 @@ StructMemberDeclaration:
 ;
 
 StructDeclaration:
-    'struct' name=ID 
+    'struct' name=ID
     (
         ';' |
         '{' '}' |
@@ -36,4 +37,20 @@ FunctionDefinition:
     )
 
     '{' (statements+=Statement)* '}'
+;
+
+NamedPromiseDeclarationParameter:
+    name=ID ':' ty=TyName
+;
+
+NamedPromiseDeclaration:
+    'promise' ty=TyName name=ID
+    (
+        '(' ')' |
+        '(' args+=NamedPromiseDeclarationParameter (',' args+=NamedPromiseDeclarationParameter)* ','? ')'
+    )?
+    (
+        '{' Expression '}' |
+        '=>' Expression ';'
+    )
 ;
