@@ -121,7 +121,9 @@ async function tokenizeAction(fileName: string): Promise<void> {
         lineTokens += `${t.tokenType.name} `;
     }
 
-    console.info(colors.error('There are errors:'));
+    if (tokenizationResult.errors.length !== 0)
+        console.info(colors.error('There are errors:'));
+
     for (const error of tokenizationResult.errors) {
         console.info(colors.error(
             `line ${error.line === undefined ? "?" : error.line + 1}: ${error.message}`

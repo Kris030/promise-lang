@@ -55,7 +55,13 @@ fn main(argc: usize, argv: [char; 123]) {
 
     let arr: [u8; 128] = [ 1, "asd", Vec2 { x: 0, y: 0, }, ];
 
-    if #foo?positive1?positive2 {
+    if (#foo?positive1?positive2) {
+        
+    } else if (a.b.c.d[123].as.d()) {
+        
+    } else if (baz) {
+        
+    } else {
         
     }
 
@@ -65,8 +71,16 @@ fn main(argc: usize, argv: [char; 123]) {
         }
     }
 
+    foo = arr.len;
+    foo = arr.len();
+    foo = arr.len();
+
+    let b: bool = i < arr;
+    let b: bool = i < (arr.len);
+    let b: bool = i < arr.len;
+
     let i: usize = 0;
-    while i < arr.len() {
+    while (i < arr.len()) {
         arr[i] = argv[i - 1];
         i = i + 1;
     }

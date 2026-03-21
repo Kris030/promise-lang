@@ -12,24 +12,35 @@ terminal StringLiteral: /(rz|zr|z|r)?"([^\n\r]|\\")*?(?<!\\)"/;
 
 terminal ID: /[_a-zA-Z][\w_]*/;
 
-// TODO: MemberAccessExpr
-// TODO: IndexerExpr
-// TODO: from expr
-FunctionCall:
-    func=[FunctionDefinition] 
-    (
-        '(' ')' |
-        '(' args+=Expression (',' args+=Expression)* ','? ')'
-    )
-;
-
 Expression:
     PrefixUnaryExpr |
     BinaryExpr
 ;
 
-// infix BinaryExpr on PrimaryExpr:
-infix BinaryExpr on PrimaryExpression:
+PostfixExpr infers Expression:
+    PrimaryExpr ({infer PostfixExpr.left=current} suffix=PostfixExprSuffix)*
+;
+
+PostfixExprSuffix:
+    MemberAccessExpr |
+    IndexExprSuffix  |
+    CallExprSuffix
+;
+
+MemberAccessExpr:
+    '.' member=ID
+;
+
+IndexExprSuffix:
+    '[' idx=Expression ']'
+;
+
+CallExprSuffix:
+    '(' ')' |
+    '(' args+=Expression (',' args+=Expression)* ','? ')'
+;
+
+infix BinaryExpr on PostfixExpr:
     '*' | '/' | '%'
     > '+' | '-'
     > '>>' | '<<'
@@ -42,18 +53,17 @@ infix BinaryExpr on PrimaryExpression:
     > '..' | '..='
 ;
 
-PrimaryExpression infers Expression:
-    '(' Expression ')'     |
-    PromiseCheckExpression |
-    PathExpression         |
-    FunctionCall           |
+PrimaryExpr infers Expression:
+    '(' Expression ')' |
+    PromiseCheckExpr   |
+    PathExpr           |
     Literal
 ;
 
 terminal PromiseSubjectVariable: '$';
 
 // TODO: remove common prefixes
-PathExpression:
+PathExpr:
     variable=(
         [NamedPromiseDeclarationParameter] |
         [VariableDeclaration]              |
@@ -63,13 +73,13 @@ PathExpression:
 ;
 
 Literal:
-    FloatLiteral   |
-    IntLiteral     |
-    CharLiteral    |
-    StringLiteral  |
     BooleanLiteral |
+    StringLiteral  |
     StructLiteral  |
-    ArrayLiteral
+    FloatLiteral   |
+    ArrayLiteral   |
+    CharLiteral    |
+    IntLiteral
 ;
 
 StructLiteralMember:
@@ -94,6 +104,6 @@ PrefixUnaryExpr:
     expr=Expression
 ;
 
-PromiseCheckExpression:
-    '#' var=PathExpression ('?' promises+=[NamedPromiseDeclaration:ID])+
+PromiseCheckExpr:
+    '#' var=PathExpr ('?' promises+=[NamedPromiseDeclaration:ID])+
 ;

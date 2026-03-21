@@ -4,20 +4,28 @@ ReturnStmt:
     'return' (expr=Expression)? ';'
 ;
 
-IfStmt:
-    'if' condition=Expression '{'
+ElseStmt:
+    '{'
         (stmts+=Statement)*
-    '}' ('else' '{'
-        (elseStmts+=Statement)*
-    '}' )?
+    '}'
+;
+
+IfStmt:
+    'if' '(' condition=Expression ')' '{'
+        (stmts+=Statement)*
+    '}'
+
+    ('else' (elif=IfStmt | ElseStmt))?
 ;
 
 LoopStmt:
-    'loop' '{' (stmts+=Statement)* '}'
+    'loop' '{'
+        (stmts+=Statement)*
+    '}'
 ;
 
 WhileLoopStmt:
-    'while' condition=Expression '{'
+    'while' '(' condition=Expression ')' '{'
         (stmts+=Statement)*
     '}'
 ;
@@ -27,17 +35,15 @@ BlockStmt:
 ;
 
 AssignmentStmt:
-    var=[VariableDeclaration] '=' val=Expression ';'
+    left=Expression '=' val=Expression ';'
 ;
 
 Statement:
-    (
-        BlockStmt      |
-        Declaration    |
-        ReturnStmt     |
-        IfStmt         |
-        LoopStmt       |
-        WhileLoopStmt  |
-        AssignmentStmt
-    )
+    AssignmentStmt |
+    WhileLoopStmt  |
+    Declaration    |
+    ReturnStmt     |
+    BlockStmt      |
+    LoopStmt       |
+    IfStmt
 ;
