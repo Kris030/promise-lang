@@ -7,8 +7,7 @@ ArrayType:
 TyAttachedPromise:
     promise=[NamedPromiseDeclaration:ID]
     (
-        '(' ')' |
-        '(' args+=Expression (',' args+=Expression)* ','? ')'
+        '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
     )?
 ;
 

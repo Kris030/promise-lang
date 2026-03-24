@@ -15,8 +15,7 @@ StructDeclaration:
     'struct' name=ID
     (
         ';' |
-        '{' '}' |
-        '{' members+=StructMemberDeclaration (',' members+=StructMemberDeclaration)* ','? '}'
+        '{' (members+=StructMemberDeclaration (',' members+=StructMemberDeclaration)* ','?)? '}'
     )
 ;
 
@@ -31,10 +30,7 @@ FunctionParameter:
 FunctionDefinition:
     'fn' name=ID 
 
-    (
-        '(' ')' |
-        '('parameters+=FunctionParameter (',' parameters+=FunctionParameter)* ','? ')'
-    )
+    '('(parameters+=FunctionParameter (',' parameters+=FunctionParameter)* ','?)? ')'
 
     '{' (statements+=Statement)* '}'
 ;
@@ -45,10 +41,9 @@ NamedPromiseDeclarationParameter:
 
 NamedPromiseDeclaration:
     'promise' ty=TyName name=ID
-    (
-        '(' ')' |
-        '(' args+=NamedPromiseDeclarationParameter (',' args+=NamedPromiseDeclarationParameter)* ','? ')'
-    )?
+
+    ('(' (args+=NamedPromiseDeclarationParameter (',' args+=NamedPromiseDeclarationParameter)* ','?)? ')' )?
+
     (
         '{' Expression '}' |
         '=>' Expression ';'

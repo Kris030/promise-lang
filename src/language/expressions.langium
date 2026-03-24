@@ -36,8 +36,7 @@ IndexExprSuffix:
 ;
 
 CallExprSuffix:
-    '(' ')' |
-    '(' args+=Expression (',' args+=Expression)* ','? ')'
+    '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
 ;
 
 infix BinaryExpr on PostfixExpr:
@@ -88,15 +87,11 @@ StructLiteralMember:
 
 StructLiteral:
     ty=[StructDeclaration] 
-    (
-        '{' '}' |
-        '{' members+=StructLiteralMember (',' members+=StructLiteralMember)* ','? '}'
-    )
+    '{' (members+=StructLiteralMember (',' members+=StructLiteralMember)* ','?)? '}'
 ;
 
 ArrayLiteral:
-    '[' ']' |
-    '[' elements+=Expression (',' elements+=Expression)* ','? ']'
+    '[' (elements+=Expression (',' elements+=Expression)* ','?)? ']'
 ;
 
 PrefixUnaryExpr:

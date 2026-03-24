@@ -25,6 +25,7 @@ let xd: bool = (1);
 struct Vec2 {
     x: f32,
     y: f32,
+    // z: f64,
 }
 
 promise u8 eq(v: u8) => $ == v;
