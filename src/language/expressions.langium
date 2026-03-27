@@ -8,9 +8,10 @@ terminal IntLiteral returns number: /\d+/;
 terminal CharLiteral: /'(\\[nrt0\\]|[^\n\r\\])'/;
 
 // TODO: without negative lookbehind
-terminal StringLiteral: /(rz|zr|z|r)?"([^\n\r]|\\")*?(?<!\\)"/;
+terminal StringLiteral: /(rz|zr|z|r)?"([^\n\r\\"]|(\\"))*"/;
 
 terminal ID: /[_a-zA-Z][\w_]*/;
+// TODO: terminal FQN: ID ('::' ID)*;
 
 Expression:
     PrefixUnaryExpr |
@@ -28,7 +29,7 @@ PostfixExprSuffix:
 ;
 
 MemberAccessExpr:
-    '.' member=ID
+    '.' member=[StructMemberDeclaration]
 ;
 
 IndexExprSuffix:
@@ -55,20 +56,20 @@ infix BinaryExpr on PostfixExpr:
 PrimaryExpr infers Expression:
     '(' Expression ')' |
     PromiseCheckExpr   |
-    PathExpr           |
+    ElementReferenceExpr |
+    PromiseSubjectReference |
     Literal
 ;
 
 terminal PromiseSubjectVariable: '$';
 
 // TODO: remove common prefixes
-PathExpr:
-    variable=(
-        [NamedPromiseDeclarationParameter] |
-        [VariableDeclaration]              |
-        [FunctionParameter]
-    ) |
-    promiseSubject?=PromiseSubjectVariable
+ElementReferenceExpr:
+    element=[NamedElementDecl:ID]
+;
+
+PromiseSubjectReference:
+    {infer PromiseSubjectReference} '$'
 ;
 
 Literal:
@@ -100,5 +101,5 @@ PrefixUnaryExpr:
 ;
 
 PromiseCheckExpr:
-    '#' var=PathExpr ('?' promises+=[NamedPromiseDeclaration:ID])+
+    '#' var=ElementReferenceExpr ('?' promises+=[NamedPromiseDeclaration:ID])+
 ;

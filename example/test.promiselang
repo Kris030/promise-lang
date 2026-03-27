@@ -46,19 +46,24 @@ fn mul(a: f32, b: f32) {
 }
 
 fn main(argc: usize, argv: [char; 123]) {
-    let foo: i32#positive1#between(1, 2) = 1;
+    let foo: i32#positive1#between(1, 2)#{ $ > 10 }= 1;
     let bar: bool = rz"'0'";
     let baz: Vec2 = mulvec(3.14, Vec2 { x: 1.2, y: 3.4, }, );
     let bazz: f32 = mul(3.14, 2);
     let baza: f32 = mul(123.222, 1);
 
     foo = 2;
+    // saasasdsad = 2 & aa;
+    // foo = a;
+    baz = bar;
+    foo = bar;
 
     let arr: [u8; 128] = [ 1, "asd", Vec2 { x: 0, y: 0, }, ];
 
+    // positive1(foo) && positive2(foo)
     if (#foo?positive1?positive2) {
         
-    } else if (a.b.c.d[123].as.d()) {
+    } else if (foo.b.c.d[123].as.d()) {
         
     } else if (baz) {
         

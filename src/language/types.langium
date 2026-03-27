@@ -1,17 +1,21 @@
 import "./promise-lang"
 
 ArrayType:
-    '[' ty=TyName ';' size=IntLiteral ']'
+    '[' ty=TySpec ';' size=IntLiteral ']'
 ;
 
 TyAttachedPromise:
-    promise=[NamedPromiseDeclaration:ID]
     (
-        '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
-    )?
+        promise=[NamedPromiseDeclaration:ID]
+        (
+            '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
+        )?
+    ) | (
+        '{' anonym=Expression '}'
+    )
 ;
 
-TyName:
+TySpec:
     (
         structTy=[StructDeclaration] |
         arrTy=ArrayType

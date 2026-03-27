@@ -1,5 +1,9 @@
 import "./promise-lang"
 
+type NamedElementDecl = ParameterDeclaration |
+                        VariableDeclaration  |
+                        FunctionDefinition;
+
 Declaration:
     NamedPromiseDeclaration |
     VariableDeclaration     |
@@ -8,7 +12,7 @@ Declaration:
 ;
 
 StructMemberDeclaration:
-    name=ID ':' ty=TyName
+    name=ID ':' ty=TySpec
 ;
 
 StructDeclaration:
@@ -20,29 +24,25 @@ StructDeclaration:
 ;
 
 VariableDeclaration:
-    'let' name=ID ':' ty=TyName '=' initial=Expression ';'
+    'let' name=ID ':' ty=TySpec '=' initial=Expression ';'
 ;
 
-FunctionParameter:
-    name=ID ':' ty=TyName
+ParameterDeclaration:
+    name=ID ':' ty=TySpec
 ;
 
 FunctionDefinition:
     'fn' name=ID 
 
-    '('(parameters+=FunctionParameter (',' parameters+=FunctionParameter)* ','?)? ')'
+    '('(parameters+=ParameterDeclaration (',' parameters+=ParameterDeclaration)* ','?)? ')'
 
-    '{' (statements+=Statement)* '}'
-;
-
-NamedPromiseDeclarationParameter:
-    name=ID ':' ty=TyName
+    stmts=BlockStmt
 ;
 
 NamedPromiseDeclaration:
-    'promise' ty=TyName name=ID
+    'promise' ty=TySpec name=ID
 
-    ('(' (args+=NamedPromiseDeclarationParameter (',' args+=NamedPromiseDeclarationParameter)* ','?)? ')' )?
+    ('(' (args+=ParameterDeclaration (',' args+=ParameterDeclaration)* ','?)? ')' )?
 
     (
         '{' Expression '}' |
