@@ -52,6 +52,15 @@
             "name": "Attach to Browser",
             "url": "http://localhost:5173",
             "webRoot": "${workspaceFolder}"
+        },
+        {
+            "name": "Launch CLI",
+            "program": "${workspaceFolder}/dist/cli/main.cjs",
+            "args": [ "validate", "example/test.promiselang", "true" ],
+            "cwd": "${workspaceFolder}",
+            "request": "launch",
+            "skipFiles": [ "<node_internals>/**" ],
+            "type": "node"
         }
     ],
     "compounds": [
