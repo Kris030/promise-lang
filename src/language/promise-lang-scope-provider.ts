@@ -1,24 +1,32 @@
-import { ParameterDeclaration, isBlockStmt, isFunctionDefinition, isIfStmt, isLoopStmt, isStatement, isStructLiteralMember, isVariableDeclaration, isWhileLoopStmt, VariableDeclaration, isElementReferenceExpr, isMemberAccessExpr, StructLiteralMember } from "../../gen/language/generated/ast.js";
-import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, ReferenceInfo, Scope } from "langium";
-import { getType, isStructTy } from "./types.js";
+import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, LangiumCoreServices, ReferenceInfo, Scope } from "langium";
+import * as ast from "../../gen/language/generated/ast.js";
+import { TypeCacheService, isStructTy } from "./types.js";
 
 export class PromiseLangScopeProvider extends DefaultScopeProvider {
+
+    private tys: TypeCacheService;
+
+    constructor(services: LangiumCoreServices, tys: TypeCacheService) {
+        super(services);
+        this.tys = tys;
+    }
 
     override getScope(context: ReferenceInfo): Scope {
         const cont = context.container;
 
-        if (isStructLiteralMember(cont) && context.property === 'member') {
+        if (ast.isStructLiteralMember(cont) && context.property === 'member') {
             return cont.$container.ty.ref?.members ?
                 super.createScopeForNodes(cont.$container.ty.ref?.members) :
                 EMPTY_SCOPE;
-        } else if (isElementReferenceExpr(cont) && context.property === 'ref') {
+        } else if (ast.isElementReferenceExpr(cont) && context.property === 'ref') {
             return this.getVariablesInScope(cont);
-        } else if (isMemberAccessExpr(cont)) {
-            const ty = getType(cont.$container.left);
+        } else if (ast.isMemberAccessExpr(cont)) {
+            const ty = this.tys.getType(cont.$container.left);
 
-            return isStructTy(ty) ?
-                super.createScopeForNodes(ty.ref.members) :
-                EMPTY_SCOPE;
+            if (isStructTy(ty))
+                return super.createScopeForNodes(ty.ref.members);
+            else
+                return EMPTY_SCOPE;
         }
 
         return super.getScope(context);
@@ -26,7 +34,7 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
 
     // TODO: scope computation
     private getVariablesInScope(node: AstNode): Scope {
-        const scopes: (VariableDeclaration[] | ParameterDeclaration[])[] = [];
+        const scopes: (ast.VariableDeclaration[] | ast.ParameterDeclaration[])[] = [];
         let idx = node.$containerIndex;
         let n = node.$container;
 
@@ -35,16 +43,16 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
 
         do {
 
-            if (isStatement(n)) {
+            if (ast.isStatement(n)) {
                 let stmts;
 
-                if (isIfStmt(n))
+                if (ast.isIfStmt(n))
                     stmts = n.block.stmts;
-                else if (isLoopStmt(n))
+                else if (ast.isLoopStmt(n))
                     stmts = n.block.stmts;
-                else if (isWhileLoopStmt(n))
+                else if (ast.isWhileLoopStmt(n))
                     stmts = n.block.stmts;
-                else if (isBlockStmt(n))
+                else if (ast.isBlockStmt(n))
                     stmts = n.stmts;
 
                 if (stmts && idx) {
@@ -52,7 +60,7 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
                     for (let i = 0; i < idx; i++) {
                         const stmt = stmts[i];
 
-                        if (isVariableDeclaration(stmt))
+                        if (ast.isVariableDeclaration(stmt))
                             varsInScope.push(stmt);
                     }
 
@@ -66,7 +74,7 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
             if (!n?.$container)
                 return EMPTY_SCOPE;
 
-        } while (!isFunctionDefinition(n));
+        } while (!ast.isFunctionDefinition(n));
 
         scopes.push(n.parameters);
 

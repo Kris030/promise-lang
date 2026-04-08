@@ -1,0 +1,25 @@
+const builtinTypeNames = [
+    'unit',
+    'bool',
+    'char',
+    'usize',
+    'isize',
+    'f32',
+    'f64',
+    'u8',
+    'u16',
+    'u32',
+    'u64',
+    'u128',
+    'i8',
+    'i16',
+    'i32',
+    'i64',
+    'i128',
+];
+
+const builtinTypes = builtinTypeNames.map(t => `struct ${t};`).join('\n');
+
+export const builtinTypesSource = `
+${builtinTypes}
+`;

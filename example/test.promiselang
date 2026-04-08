@@ -1,24 +1,3 @@
-struct bool;
-
-struct char;
-
-struct usize;
-struct isize;
-
-struct f32;
-struct f64;
-
-struct u8;
-struct u16;
-struct u32;
-struct u64;
-struct u128;
-
-struct i8;
-struct i16;
-struct i32;
-struct i64;
-struct i128;
 
 let xd: bool = (1);
 
@@ -34,19 +13,22 @@ promise u8 positive1 => $ > 0;
 promise u8 positive2 { $ > 0 }
 promise u8 between(s: u8, e: u8) { s <= $ && $ <= e }
 
-fn test1() {
+fn test1() -> bool {
 }
 
-fn mulvec(a: f32, b: Vec2,) {
+fn mulvec(a: f32, b: Vec2,) -> Vec2 {
     return 1 * 1;
 }
 
-fn mul(a: f32, b: f32) {
+fn mul(a: f32, b: f32) -> f32 {
     return a * b;
 }
 
-fn main(argc: usize, argv: [char; 123]) {
-    let foo: i32#positive1#between(1, 2)#{ $ > 10 }= 1;
+fn input() -> u8 {}
+
+fn main(argc: usize, argv: [char; 123]) -> unit {
+    let foo: i32#positive1#between(1, 2)#{ $ > 10 } = 1;
+
     let bar: bool = rz"'0'";
     let baz: Vec2 = mulvec(3.14, Vec2 { x: 1.2, y: 3.4, }, );
     let bazz: f32 = mul(3.14, 2);
@@ -63,10 +45,10 @@ fn main(argc: usize, argv: [char; 123]) {
     // positive1(foo) && positive2(foo)
     if (#foo?positive1?positive2) {
         
-    } else if (foo.b.c.d[123].as.d()) {
+    } else if (baz.x) {
         
     } else if (baz) {
-        
+        // let a = Vec2 {  };
     } else {
         
     }
@@ -90,6 +72,24 @@ fn main(argc: usize, argv: [char; 123]) {
         arr[i] = argv[i - 1];
         i = i + 1;
     }
+}
 
-    return;
+
+
+promise f32 notEq(val: f32) => $ != val;
+
+fn div(a: Vec2, b: f32#notEq(0)) -> unit {
+    return Vec2 { x: a.x / b, y: a.y / b };
+}
+
+fn asd() -> unit {
+    let v: Vec2 = Vec2 { x: 123, y: 321 };
+    let a: f32 = input();
+
+    if (a != 0) {
+        // 
+        v = div(v, a);
+    }
+
+    let x: (Vec2) -> bool = input;
 }

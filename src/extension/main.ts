@@ -1,20 +1,21 @@
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node.js';
+import { LanguageClient, TransportKind } from 'vscode-languageclient/node.js';
+import { PromiseLangLibraryFileSystemProvider } from './builtinsprovider.js';
 import type * as vscode from 'vscode';
 import * as path from 'node:path';
-import { LanguageClient, TransportKind } from 'vscode-languageclient/node.js';
 
 let client: LanguageClient;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-    client = createPromiseLangClient(context);
+    PromiseLangLibraryFileSystemProvider.register(context);
 
+    client = createPromiseLangClient(context);
     await client.start();
 }
 
 export async function deactivate(): Promise<void> {
-    if (client) {
+    if (client)
         await client.stop();
-    }
 }
 
 function createPromiseLangClient(context: vscode.ExtensionContext): LanguageClient {
@@ -30,7 +31,10 @@ function createPromiseLangClient(context: vscode.ExtensionContext): LanguageClie
     };
 
     const clientOptions: LanguageClientOptions = {
-        documentSelector: [{ scheme: '*', language: 'promise-lang' }]
+        documentSelector: [
+            { scheme: 'file', language: 'promise-lang' },
+            { scheme: 'builtin', language: 'promise-lang' },
+        ],
     };
 
     const client = new LanguageClient(

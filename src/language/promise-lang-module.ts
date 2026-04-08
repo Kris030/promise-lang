@@ -1,13 +1,18 @@
-import { type Module, inject } from 'langium';
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '../../gen/language/generated/module.js';
 import { PromiseLangValidator, registerValidationChecks } from './promise-lang-validator.js';
 import { PromiseLangScopeProvider } from './promise-lang-scope-provider.js';
+import { DeepPartial, type Module, inject } from 'langium';
+import { CachedTypeCacheService, TypeCacheService } from './types.js';
+import { PromiseLangWorkspaceManager } from './workspacemanager.js';
 
 /**
  * Declaration of custom services - add your own service classes here.
  */
 export type PromiseLangAddedServices = {
+    utilities: {
+        TypeCacheService: TypeCacheService
+    },
     validation: {
         PromiseLangValidator: PromiseLangValidator
     }
@@ -25,13 +30,24 @@ export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
  * selected services, while the custom services must be fully specified.
  */
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
+    utilities: {
+        TypeCacheService: services => new CachedTypeCacheService(services)
+    },
     validation: {
         PromiseLangValidator: () => new PromiseLangValidator()
     },
     references: {
-        ScopeProvider: (services) => new PromiseLangScopeProvider(services)
+        ScopeProvider: services => new PromiseLangScopeProvider(services, services.utilities.TypeCacheService)
     }
 };
+
+export type PromiseLangSharedServices = LangiumSharedServices;
+
+export const PromiseLangSharedModule: Module<PromiseLangSharedServices, DeepPartial<PromiseLangSharedServices>> = {
+    workspace: {
+        WorkspaceManager: services => new PromiseLangWorkspaceManager(services)
+    }
+}
 
 /**
  * Create the full set of services required by Langium.
@@ -50,12 +66,14 @@ export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServic
  */
 export function createPromiseLangServices(context: DefaultSharedModuleContext): {
     shared: LangiumSharedServices,
-    PromiseLang: PromiseLangServices
+    PromiseLang: PromiseLangServices,
 } {
     const shared = inject(
         createDefaultSharedModule(context),
-        PromiseLangGeneratedSharedModule
+        PromiseLangGeneratedSharedModule,
+        PromiseLangSharedModule,
     );
+
     const PromiseLang = inject(
         createDefaultModule({ shared }),
         PromiseLangGeneratedModule,
@@ -63,10 +81,12 @@ export function createPromiseLangServices(context: DefaultSharedModuleContext): 
     );
     shared.ServiceRegistry.register(PromiseLang);
     registerValidationChecks(PromiseLang);
+
     // if (!context.connection) {
     //     // We don't run inside a language server
     //     // Therefore, initialize the configuration provider instantly
     //     shared.workspace.ConfigurationProvider.initialized({});
     // }
+
     return { shared, PromiseLang };
 }

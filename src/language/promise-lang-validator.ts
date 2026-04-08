@@ -1,14 +1,18 @@
-import { PromiseLangAstType, StructLiteral, StructMemberDeclaration } from '../../gen/language/generated/ast.js';
 import type { ValidationAcceptor, ValidationChecks } from 'langium';
 import type { PromiseLangServices } from './promise-lang-module.js';
+import * as ast from '../../gen/language/generated/ast.js';
+
 
 export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.PromiseLangValidator;
     const registry = services.validation.ValidationRegistry;
 
-    const checks: ValidationChecks<PromiseLangAstType> = {
+    const checks: ValidationChecks<ast.PromiseLangAstType> = {
         StructLiteral: [
             validator.validateStructLiteralMembers,
+        ],
+        FunctionDefinition: [
+            validator.validateFunctionPromises,
         ],
     };
 
@@ -17,9 +21,9 @@ export function registerValidationChecks(services: PromiseLangServices) {
 
 export class PromiseLangValidator {
 
-    validateStructLiteralMembers(this: void, lit: StructLiteral, accept: ValidationAcceptor): void {
+    validateStructLiteralMembers(this: void, lit: ast.StructLiteral, accept: ValidationAcceptor): void {
         const litMems = lit.members;
-        const litMemDeclRefs: StructMemberDeclaration[] = [];
+        const litMemDeclRefs: ast.StructMemberDeclaration[] = [];
 
         for (let i = 0; i < litMems.length; i++) {
             const lm = litMems[i];
@@ -44,10 +48,11 @@ export class PromiseLangValidator {
             litMemDeclRefs.push(ref);
         }
 
-        if (!lit.ty.ref?.members)
+        const tyMems = lit.ty.ref?.members;
+        if (!tyMems)
             return;
 
-        for (const m of lit.ty.ref?.members) {
+        for (const m of tyMems) {
             if (!litMemDeclRefs.includes(m))
                 accept("error", `missing member in struct literal (${m.name})`, { node: lit });
         }

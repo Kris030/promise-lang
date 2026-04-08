@@ -1,7 +1,10 @@
 import "./promise-lang"
 
-ArrayType:
-    '[' ty=TySpec ';' size=IntLiteral ']'
+ArrayType<promise>:
+    '[' ty=TySpec<promise> ';' size=IntLiteral ']'
+;
+FunctionType<promise>:
+    '(' (args+=TySpec<promise>)* ')' '->' ret=TySpec<promise>
 ;
 
 TyAttachedPromise:
@@ -15,14 +18,14 @@ TyAttachedPromise:
     )
 ;
 
-TySpec:
+TySpec<promise>:
     (
         structTy=[StructDeclaration] |
-        arrTy=ArrayType
+        arrTy=ArrayType<promise> |
+        fnTy=FunctionType<promise>
     )
 
-    (
-        '#'
-        promises+=TyAttachedPromise
-    )*
+    (<promise>
+        ('#' promises+=TyAttachedPromise)*
+    )
 ;

@@ -11,38 +11,40 @@ Declaration:
     StructDeclaration
 ;
 
-StructMemberDeclaration:
-    name=ID ':' ty=TySpec
+StructMemberDeclaration<promise>:
+    name=ID ':' ty=TySpec<promise>
 ;
 
 StructDeclaration:
     'struct' name=ID
     (
         ';' |
-        '{' (members+=StructMemberDeclaration (',' members+=StructMemberDeclaration)* ','?)? '}'
+        '{' (members+=StructMemberDeclaration<false> (',' members+=StructMemberDeclaration<false>)* ','?)? '}'
     )
 ;
 
 VariableDeclaration:
-    'let' name=ID ':' ty=TySpec '=' initial=Expression ';'
+    'let' name=ID ':' ty=TySpec<true> '=' initial=Expression ';'
 ;
 
-ParameterDeclaration:
-    name=ID ':' ty=TySpec
+ParameterDeclaration<promise>:
+    name=ID ':' ty=TySpec<promise>
 ;
 
 FunctionDefinition:
     'fn' name=ID 
 
-    '('(parameters+=ParameterDeclaration (',' parameters+=ParameterDeclaration)* ','?)? ')'
+    '('(parameters+=ParameterDeclaration<true> (',' parameters+=ParameterDeclaration<true>)* ','?)? ')'
+
+    '->' returnTy=TySpec<true>
 
     stmts=BlockStmt
 ;
 
 NamedPromiseDeclaration:
-    'promise' ty=TySpec name=ID
+    'promise' ty=TySpec<true> name=ID
 
-    ('(' (args+=ParameterDeclaration (',' args+=ParameterDeclaration)* ','?)? ')' )?
+    ('(' (args+=ParameterDeclaration<true> (',' args+=ParameterDeclaration<true>)* ','?)? ')' )?
 
     (
         '{' Expression '}' |

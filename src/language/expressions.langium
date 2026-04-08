@@ -63,7 +63,6 @@ PrimaryExpr infers Expression:
 
 terminal PromiseSubjectVariable: '$';
 
-// TODO: remove common prefixes
 ElementReferenceExpr:
     element=[NamedElementDecl:ID]
 ;
