@@ -1,14 +1,14 @@
 import "./promise-lang"
 
-terminal BooleanLiteral returns boolean: /true|false/;
+terminal BooleanLiteralTerm returns boolean: /(true|false)/;
 
-terminal FloatLiteral: /\d*\.\d+/;
-terminal IntLiteral returns number: /\d+/;
+terminal FloatLiteralTerm: /(\d*)\.(\d+)(f32|f64)?|(\d+)(f32|f64)/;
+terminal IntLiteralTerm: /(\d+)(usize|isize|u8|u16|u32|u64|u128|i8|i16|i32|i64|i128)?/;
 
-terminal CharLiteral: /'(\\[nrt0\\]|[^\n\r\\])'/;
+terminal CharLiteralTerm: /'(\\[nrt0\\]|[^\n\r\\])'/;
 
-// TODO: without negative lookbehind
-terminal StringLiteral: /(rz|zr|z|r)?"([^\n\r\\"]|(\\"))*"/;
+// TODO: without negative lookbehind: "(\\.|[^"\\])*" ?
+terminal StringLiteralTerm: /(rz|zr|z|r)?"([^\n\r\\"]|(\\"))*"/;
 
 terminal ID: /[_a-zA-Z][\w_]*/;
 // TODO: terminal FQN: ID ('::' ID)*;
@@ -69,6 +69,26 @@ ElementReferenceExpr:
 
 PromiseSubjectReference:
     {infer PromiseSubjectReference} '$'
+;
+
+BooleanLiteral:
+    val=BooleanLiteralTerm
+;
+
+FloatLiteral:
+    val=FloatLiteralTerm
+;
+
+StringLiteral:
+    val=StringLiteralTerm
+;
+
+CharLiteral:
+    val=CharLiteralTerm
+;
+
+IntLiteral:
+    val=IntLiteralTerm
 ;
 
 Literal:
