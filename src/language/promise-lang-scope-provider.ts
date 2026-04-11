@@ -1,12 +1,12 @@
 import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, LangiumCoreServices, ReferenceInfo, Scope } from "langium";
 import * as ast from "../../gen/language/generated/ast.js";
-import { TypeCacheService, isStructTy } from "./types.js";
+import { TypeService, isStructTy } from "./types.js";
 
 export class PromiseLangScopeProvider extends DefaultScopeProvider {
 
-    private tys: TypeCacheService;
+    private tys: TypeService;
 
-    constructor(services: LangiumCoreServices, tys: TypeCacheService) {
+    constructor(services: LangiumCoreServices, tys: TypeService) {
         super(services);
         this.tys = tys;
     }

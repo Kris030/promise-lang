@@ -9,7 +9,7 @@ import { WorkspaceFolder } from 'vscode-languageserver';
 import { LangiumSharedServices } from 'langium/lsp';
 import { URI } from 'vscode-uri';
 
-import { builtinTypesSource } from './builtins.js';
+import { builtinSource } from './builtins.js';
 
 export const builtinsURI = URI.parse('builtin:///builtins.promiselang');
 
@@ -29,6 +29,6 @@ export class PromiseLangWorkspaceManager extends DefaultWorkspaceManager {
         await super.loadAdditionalDocuments(folders, collector);
 
         // Load our library using the `builtin` URI schema
-        collector(this.documentFactory.fromString(builtinTypesSource, builtinsURI));
+        collector(this.documentFactory.fromString(builtinSource, builtinsURI));
     }
 }

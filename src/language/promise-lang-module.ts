@@ -2,16 +2,16 @@ import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModul
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '../../gen/language/generated/module.js';
 import { PromiseLangValidator, registerValidationChecks } from './promise-lang-validator.js';
 import { PromiseLangScopeProvider } from './promise-lang-scope-provider.js';
-import { DeepPartial, type Module, inject } from 'langium';
-import { CachedTypeCacheService, TypeCacheService } from './types.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
+import { CachedTypeService, TypeService } from './types.js';
+import { DeepPartial, type Module, inject } from 'langium';
 
 /**
  * Declaration of custom services - add your own service classes here.
  */
 export type PromiseLangAddedServices = {
     utilities: {
-        TypeCacheService: TypeCacheService
+        TypeService: TypeService
     },
     validation: {
         PromiseLangValidator: PromiseLangValidator
@@ -31,13 +31,13 @@ export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
  */
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
     utilities: {
-        TypeCacheService: services => new CachedTypeCacheService(services)
+        TypeService: services => new CachedTypeService(services)
     },
     validation: {
-        PromiseLangValidator: () => new PromiseLangValidator()
+        PromiseLangValidator: services => new PromiseLangValidator(services.utilities.TypeService)
     },
     references: {
-        ScopeProvider: services => new PromiseLangScopeProvider(services, services.utilities.TypeCacheService)
+        ScopeProvider: services => new PromiseLangScopeProvider(services, services.utilities.TypeService)
     }
 };
 

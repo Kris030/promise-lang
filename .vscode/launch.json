@@ -56,7 +56,7 @@
         {
             "name": "Launch CLI",
             "program": "${workspaceFolder}/dist/cli/main.cjs",
-            "args": [ "validate", "example/test.promiselang", "true" ],
+            "args": [ "printAST", "example/test.promiselang" ],
             "cwd": "${workspaceFolder}",
             "request": "launch",
             "skipFiles": [ "<node_internals>/**" ],

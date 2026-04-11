@@ -1,101 +1,33 @@
-import * as ast from "../../gen/language/generated/ast.js";
-
-import { PromiseLangServices } from "./promise-lang-module.js";
-import { AstUtils, WorkspaceCache } from "langium";
+import { type BuiltinTypeNames, builtinTypeNames } from "./builtins.js";
+import { parseFloatLit, parseIntLit, parseStrLit } from "./utils.js";
 import { builtinsURI } from "./workspacemanager.js";
 
-export type ErrorType = { _ty: 'error'; };
-export type FunctionType = { _ty: 'fn'; args: Type[]; ret: Type; };
+import { PromiseLangServices } from "./promise-lang-module.js";
+import * as ast from "../../gen/language/generated/ast.js";
+import { AstUtils, WorkspaceCache } from "langium";
+
 export type StructType = { _ty: 'struct'; ref: ast.StructDeclaration; };
+export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; };
 export type ArrayType = { _ty: 'array'; elem: Type; size: number; };
+export type ErrorType = { _ty: 'error'; };
 
 export type Type = ErrorType | StructType | ArrayType | FunctionType;
 
-export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
+export const isFunctionTy = (ty: Type): ty is FunctionType => ty._ty === 'fn';
 export const isStructTy = (ty: Type): ty is StructType => ty._ty === 'struct';
 export const isArrayTy = (ty: Type): ty is ArrayType => ty._ty === 'array';
-export const isFunctionTy = (ty: Type): ty is FunctionType => ty._ty === 'fn';
+export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
 
-// const ErrorTy = (): ErrorType => ({ _ty: 'error' });
-// const FunctionTy = (args: Type[], ret: Type): FunctionType => ({ _ty: 'fn', args, ret });
-// const StructTy = (ref: StructDeclaration): StructType => ({ _ty: 'struct', ref });
-// const ArrayTy = (elem: Type, size: number): ArrayType => ({ _ty: 'array', elem, size });
-
-// const binOpTys: {
-//     [K in BinaryExpr['operator']]: {
-//         left: Type | 'any';
-//         right: Type;
-//         ret: Type;
-//     }[];
-// } = {
-//     '==': [],
-//     '!=': [],
-//     '&&': [],
-//     '%': [],
-//     '&': [],
-//     '*': [],
-//     '+': [],
-//     '-': [],
-//     '..': [],
-//     '..=': [],
-//     '/': [],
-//     '<': [],
-//     '<<': [],
-//     '<=': [],
-//     '>': [],
-//     '>=': [],
-//     '>>': [],
-//     '^': [],
-//     '|': [],
-//     '||': [],
-// };
-
-export interface TypeCacheService {
+export interface TypeService {
     getType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 }
 
-export const toFQN = (el: ast.StructDeclaration | ast.FunctionDefinition): `${string}::${string}` => `${el.$document?.uri}::${el.name}`;
-
-export const builtinNumericTypeNames: [
-    'u8', 'u16', 'u32', 'u64', 'u128',
-    'i8', 'i16', 'i32', 'i64', 'i128',
-    'usize', 'isize',
-    'f32', 'f64',
-] = [
-        'u8', 'u16', 'u32', 'u64', 'u128',
-        'i8', 'i16', 'i32', 'i64', 'i128',
-        'usize', 'isize',
-        'f32', 'f64',
-    ];
-
-export const builtinTypeNames: [
-    ...typeof builtinNumericTypeNames, 'char', 'bool', 'unit'
-] = [
-        'u8', 'u16', 'u32', 'u64', 'u128',
-        'i8', 'i16', 'i32', 'i64', 'i128',
-        'usize', 'isize',
-        'f32', 'f64',
-        'char',
-        'bool',
-        'unit'
-    ];
-
-export type BuiltinNumericTypeName = {
-    [K in keyof typeof builtinNumericTypeNames as Exclude<K, string | Symbol>]: (typeof builtinNumericTypeNames)[K];
-}[number];
-
-export type BuiltinTypeName = {
-    [K in keyof typeof builtinTypeNames as Exclude<K, string | Symbol>]: (typeof builtinTypeNames)[K];
-}[number];
-
-// type StripStringPrefix<Prefix extends string, Str extends string> = Str extends `${Prefix}${infer R}` ? R : never;
-
-class UncachedTypeCacheService implements TypeCacheService {
+class UncachedTypeService implements TypeService {
 
     private _builtins?: {
         readonly all: {
-            readonly [K in BuiltinTypeName]: Type;
+            readonly [K in BuiltinTypeNames]: Type;
         };
 
         readonly uN: Type[];
@@ -115,7 +47,7 @@ class UncachedTypeCacheService implements TypeCacheService {
 
     private createBuiltins(): typeof this.builtins {
         // const allDocs = services.shared.workspace.LangiumDocuments.all.toArray();
-        const builtinsDoc = this.workspace.LangiumDocuments.getDocument(builtinsURI);
+        const builtinsDoc = this.services.shared.workspace.LangiumDocuments.getDocument(builtinsURI);
 
         const module = AstUtils.getContainerOfType(builtinsDoc?.parseResult.value, ast.isModule);
         if (!module)
@@ -123,7 +55,7 @@ class UncachedTypeCacheService implements TypeCacheService {
 
         const all = Object.fromEntries(
             module.declarations
-                .filter(s => ast.isStructDeclaration(s) && builtinTypeNames.includes(s.name as BuiltinTypeName))
+                .filter(s => ast.isStructDeclaration(s) && builtinTypeNames.includes(s.name as BuiltinTypeNames))
                 .map(s => [s.name, { _ty: 'struct', ref: s } as Type])
         ) as typeof this.builtins.all;
 
@@ -150,19 +82,19 @@ class UncachedTypeCacheService implements TypeCacheService {
         };
     }
 
-    private readonly workspace: PromiseLangServices['shared']['workspace'];
+    private readonly services: PromiseLangServices;
 
     constructor(services: PromiseLangServices) {
-        this.workspace = services.shared.workspace;
+        this.services = services;
     }
 
     public getType(expr: ast.Expression): Type {
-        /**/ if (ast.isBinaryExpr(expr)) return this.getBinaryExprType(expr);
+        /**/ if (ast.isPromiseSubjectReference(expr)) return this.getPromiseSubjectReferenceType(expr);
         else if (ast.isElementReferenceExpr(expr)) return this.getElementReferenceExprType(expr);
-        else if (ast.isPostfixExpr(expr)) return this.getPostfixExprType(expr);
-        else if (ast.isPrefixUnaryExpr(expr)) return this.getPrefixUnaryExprType(expr);
         else if (ast.isPromiseCheckExpr(expr)) return this.getPromiseCheckExprType(expr);
-        else if (ast.isPromiseSubjectReference(expr)) return this.getPromiseSubjectReferenceType(expr);
+        else if (ast.isPrefixUnaryExpr(expr)) return this.getPrefixUnaryExprType(expr);
+        else if (ast.isPostfixExpr(expr)) return this.getPostfixExprType(expr);
+        else if (ast.isBinaryExpr(expr)) return this.getBinaryExprType(expr);
         else if (ast.isLiteral(expr)) return this.getLiteralType(expr);
 
         return { _ty: 'error' };
@@ -349,21 +281,54 @@ class UncachedTypeCacheService implements TypeCacheService {
                 return { _ty: 'error' };
 
             return { _ty: 'array', elem: elemTy, size: e.elements.length };
-        } else if (/* isStructLiteral(e) && */ e.ty.ref) {
+        } else if (ast.isStructLiteral(e) && e.ty.ref) {
             return { _ty: 'struct', ref: e.ty.ref };
+        } else if (ast.isBooleanLiteral(e)) {
+            return { _ty: 'struct', ref: (this.builtins.all.bool as StructType).ref };
+        } else if (ast.isFloatLiteral(e)) {
+            const l = parseFloatLit(e);
+            return this.builtins.all[l.floatType];
+        } else if (ast.isStringLiteral(e)) {
+            return {
+                _ty: 'array',
+                elem: this.builtins.all.char,
+                size: parseStrLit(e).binary.byteLength
+            };
+        } else if (ast.isCharLiteral(e)) {
+            return {
+                _ty: 'struct',
+                ref: (this.builtins.all.char as StructType).ref
+            };
+        } else if (ast.isIntLiteral(e)) {
+            const l = parseIntLit(e);
+            return this.builtins.all[l.intType];
         } else
             return { _ty: 'error' };
     }
 
     public getTySpecType(ty: ast.TySpec): Type {
-        if (ty.structTy?.ref)
-            return { _ty: 'struct', ref: ty.structTy.ref };
+        if (ty.structTy?.ref) {
+            return {
+                _ty: 'struct',
+                ref: ty.structTy.ref,
+            };
+        }
 
-        if (ty.arrTy)
-            return { _ty: 'array', size: ty.arrTy.size, elem: this.getTySpecType(ty.arrTy.ty) };
+        if (ty.arrTy) {
+            return {
+                _ty: 'array',
+                size: parseIntLit(ty.arrTy.size).num,
+                elem: this.getTySpecType(ty.arrTy.ty),
+            };
+        }
 
-        if (ty.fnTy)
-            return { _ty: 'fn', args: ty.fnTy.args.map(a => this.getTySpecType(a)), ret: this.getTySpecType(ty.fnTy.ret) };
+        if (ty.fnTy) {
+            return {
+                _ty: 'fn',
+                params: ty.fnTy.args.map(a => this.getTySpecType(a)),
+                ret: this.getTySpecType(ty.fnTy.ret),
+            };
+        }
 
         return { _ty: 'error' };
     }
@@ -371,13 +336,13 @@ class UncachedTypeCacheService implements TypeCacheService {
     private getFuncType(fn: ast.FunctionDefinition): Type {
         return {
             _ty: 'fn',
-            args: fn.parameters.map(p => this.getTySpecType(p.ty)),
+            params: fn.parameters.map(p => this.getTySpecType(p.ty)),
             ret: this.getTySpecType(fn.returnTy),
         };
     }
 }
 
-export class CachedTypeCacheService extends UncachedTypeCacheService {
+export class CachedTypeService extends UncachedTypeService {
 
     private readonly exprTypeCache: WorkspaceCache<ast.Expression, Type>;
     private readonly tySpecTypeCache: WorkspaceCache<ast.TySpec, Type>;
@@ -409,11 +374,11 @@ export const typesEqual = (a: Type, b: Type): boolean => {
         return a.ref === (b as StructType).ref;
 
     if (isFunctionTy(a)) {
-        if (a.args.length !== (b as FunctionType).args.length)
+        if (a.params.length !== (b as FunctionType).params.length)
             return false;
 
-        for (let i = 0; i < a.args.length; i++)
-            if (!typesEqual(a.args[i]!, (b as FunctionType).args[i]!))
+        for (let i = 0; i < a.params.length; i++)
+            if (!typesEqual(a.params[i]!, (b as FunctionType).params[i]!))
                 return false;
 
         return typesEqual(a.ret, (b as FunctionType).ret);
