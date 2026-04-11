@@ -1,8 +1,8 @@
 import { PromiseLangLanguageMetaData } from '../../gen/language/generated/module.js';
 import { createPromiseLangServices } from '../language/promise-lang-module.js';
 
+import { DefaultJsonSerializer, TextDocument, URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
-import { TextDocument, URI } from 'langium';
 
 import { Diagnostic } from 'vscode-languageserver';
 
@@ -11,6 +11,8 @@ import chalk from 'chalk';
 
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { builtinsURI } from '../language/workspacemanager.js';
+import { builtinSource } from '../language/builtins.js';
 
 const colors = {
     error: chalk.red,
@@ -19,39 +21,7 @@ const colors = {
     pass: chalk.green,
 };
 
-// Source - https://stackoverflow.com/a/48633286
-// Posted by bhantol, modified by community. See post 'Timeline' for change history
-// Retrieved 2026-03-23, License - CC BY-SA 3.0
-
-function cleanAST(obj: any, p: (k: string) => boolean) {
-    const objs = [obj];
-
-    while (objs.length !== 0) {
-        if (objs.length > 10000)
-            throw new Error('clean ast: stack too large');
-
-        const o = objs.pop();
-
-        if (!o || typeof o !== 'object')
-            continue;
-
-        for (const k in o) {
-            const val: any = o[k];
-
-            if (p(k)) {
-                // console.warn(colors.warning(k));
-                delete o[k];
-            } else if (typeof val === 'object') {
-                // console.info(colors.info(k));
-                objs.push(val);
-            }
-        }
-    }
-
-    return obj;
-}
-
-async function validateAction(fileName: string, printAST: boolean): Promise<void> {
+async function validateAction(fileName: string): Promise<void> {
     const services = createPromiseLangServices(NodeFileSystem).PromiseLang;
 
     const extensions = services.LanguageMetaData.fileExtensions;
@@ -65,28 +35,40 @@ async function validateAction(fileName: string, printAST: boolean): Promise<void
         process.exit(1);
     }
 
+    const builtinsDoc = services.shared.workspace.LangiumDocuments.createDocument(builtinsURI, builtinSource);
     const document = await services.shared.workspace.LangiumDocuments.getOrCreateDocument(URI.file(path.resolve(fileName)));
-    await services.shared.workspace.DocumentBuilder.build([document], { validation: true });
+    await services.shared.workspace.DocumentBuilder.build([builtinsDoc, document], { validation: false });
 
-    if (printAST) {
-        let ast = cleanAST(document.parseResult.value, k => k.startsWith('$'));
-        ast = cleanAST(ast, k => k.startsWith('_'));
+    checkValidationResults(document.diagnostics, document.textDocument);
+}
 
-        const txt = JSON.stringify(ast, undefined, 2);
-        console.info(colors.info(txt));
+async function printAction(fileName: string): Promise<void> {
+    const services = createPromiseLangServices(NodeFileSystem).PromiseLang;
+
+    const extensions = services.LanguageMetaData.fileExtensions;
+    if (!extensions.includes(path.extname(fileName))) {
+        console.info(colors.error(`Please choose a file with one of these extensions: ${extensions.toString()}.`));
+        process.exit(1);
     }
 
-    const error = checkValidationResults(document.diagnostics, document.textDocument);
-
-    if (!error) {
-        console.info(colors.pass('Complience check successful!'));
+    if (!fs.existsSync(fileName)) {
+        console.info(colors.error(`File ${fileName} does not exist.`));
+        process.exit(1);
     }
+
+    const builtinsDoc = services.shared.workspace.LangiumDocuments.createDocument(builtinsURI, builtinSource);
+    const document = await services.shared.workspace.LangiumDocuments.getOrCreateDocument(URI.file(path.resolve(fileName)));
+    await services.shared.workspace.DocumentBuilder.build([builtinsDoc, document], { validation: false });
+
+    const jsonDeSer = new DefaultJsonSerializer(services);
+    const json = jsonDeSer.serialize(document.parseResult.value, { space: 2 });
+
+    console.info(colors.info(json));
 }
 
 function checkValidationResults(diagnostics: Diagnostic[] | undefined, textDocument: TextDocument) {
-    if (diagnostics === undefined || diagnostics.length === 0) {
-        return false;
-    }
+    if (diagnostics === undefined || diagnostics.length === 0)
+        return;
 
     let error = false;
 
@@ -124,7 +106,8 @@ function checkValidationResults(diagnostics: Diagnostic[] | undefined, textDocum
         }
     }
 
-    return error;
+    if (!error)
+        console.info(colors.pass('Complience check successful!'));
 }
 
 async function tokenizeAction(fileName: string): Promise<void> {
@@ -176,9 +159,13 @@ const fileExtensions = PromiseLangLanguageMetaData.fileExtensions.join(', ');
 const program = new Command();
 program.command('validate')
     .argument('<file>', `source file(possible file extensions: ${fileExtensions})`)
-    .argument('[output-ast]', 'output AST', false)
-    .description('Outputs the AST and validates the input file.')
+    .description('Validates the input file.')
     .action(validateAction);
+
+program.command('printAST')
+    .argument('<file>', `source file(possible file extensions: ${fileExtensions})`)
+    .description('Prints the AST.')
+    .action(printAction);
 
 program.command('tokenize')
     .argument('<file>', `source file(possible file extensions: ${fileExtensions})`)
