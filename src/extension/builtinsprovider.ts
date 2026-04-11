@@ -1,4 +1,4 @@
-import { builtinTypesSource } from '../language/builtins.js';
+import { builtinSource } from '../language/builtins.js';
 import * as vscode from 'vscode';
 
 export class PromiseLangLibraryFileSystemProvider implements vscode.FileSystemProvider {
@@ -18,7 +18,7 @@ export class PromiseLangLibraryFileSystemProvider implements vscode.FileSystemPr
         return {
             ctime: date,
             mtime: date,
-            size: Buffer.from(builtinTypesSource).length,
+            size: Buffer.from(builtinSource).length,
             type: vscode.FileType.File
         };
     }
@@ -26,7 +26,7 @@ export class PromiseLangLibraryFileSystemProvider implements vscode.FileSystemPr
     readFile(_uri: vscode.Uri): Uint8Array {
         // We could return different libraries based on the URI
         // We have only one, so we always return the same
-        return new Uint8Array(Buffer.from(builtinTypesSource));
+        return new Uint8Array(Buffer.from(builtinSource));
     }
 
     // The following class members only serve to satisfy the interface
