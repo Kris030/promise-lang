@@ -32,7 +32,6 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
         return super.getScope(context);
     }
 
-    // TODO: scope computation
     private getVariablesInScope(node: AstNode): Scope {
         const scopes: (ast.VariableDeclaration[] | ast.ParameterDeclaration[])[] = [];
         let idx = node.$containerIndex;
