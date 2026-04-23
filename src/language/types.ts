@@ -18,8 +18,10 @@ export const isStructTy = (ty: Type): ty is StructType => ty._ty === 'struct';
 export const isArrayTy = (ty: Type): ty is ArrayType => ty._ty === 'array';
 export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
 
+export type PrimitiveType = StructType & { ref: { name: BuiltinTypeNames; members: []; } };
+
 export interface TypeService {
-    getType(expr: ast.Expression): Type;
+    getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 }
 
@@ -27,18 +29,18 @@ class UncachedTypeService implements TypeService {
 
     private _builtins?: {
         readonly all: {
-            readonly [K in BuiltinTypeNames]: Type;
+            readonly [K in BuiltinTypeNames]: PrimitiveType;
         };
 
-        readonly uN: Type[];
-        readonly iN: Type[];
+        readonly uN: PrimitiveType[];
+        readonly iN: PrimitiveType[];
 
-        readonly sizes: Type[];
+        readonly sizes: PrimitiveType[];
 
-        readonly floats: Type[];
+        readonly floats: PrimitiveType[];
 
-        readonly intigers: Type[];
-        readonly numerics: Type[];
+        readonly intigers: PrimitiveType[];
+        readonly numerics: PrimitiveType[];
     };
 
     private get builtins(): NonNullable<typeof this._builtins> {
@@ -46,7 +48,6 @@ class UncachedTypeService implements TypeService {
     }
 
     private createBuiltins(): typeof this.builtins {
-        // const allDocs = services.shared.workspace.LangiumDocuments.all.toArray();
         const builtinsDoc = this.services.shared.workspace.LangiumDocuments.getDocument(builtinsURI);
 
         const module = AstUtils.getContainerOfType(builtinsDoc?.parseResult.value, ast.isModule);
@@ -88,11 +89,13 @@ class UncachedTypeService implements TypeService {
         this.services = services;
     }
 
-    public getType(expr: ast.Expression): Type {
+    public getExpressionType(expr: ast.Expression): Type {
         /**/ if (ast.isPromiseSubjectReference(expr)) return this.getPromiseSubjectReferenceType(expr);
         else if (ast.isElementReferenceExpr(expr)) return this.getElementReferenceExprType(expr);
+        else if (ast.isArraySizeExpression(expr)) return this.builtins.all.usize;
         else if (ast.isPromiseCheckExpr(expr)) return this.getPromiseCheckExprType(expr);
         else if (ast.isPrefixUnaryExpr(expr)) return this.getPrefixUnaryExprType(expr);
+        else if (ast.isCastExpression(expr)) return this.getCastExpressionType(expr);
         else if (ast.isPostfixExpr(expr)) return this.getPostfixExprType(expr);
         else if (ast.isBinaryExpr(expr)) return this.getBinaryExprType(expr);
         else if (ast.isLiteral(expr)) return this.getLiteralType(expr);
@@ -100,9 +103,49 @@ class UncachedTypeService implements TypeService {
         return { _ty: 'error' };
     }
 
+    private isPrimitiveType(t: Type): t is PrimitiveType {
+        return isStructTy(t) && builtinTypeNames.includes(t.ref.name as BuiltinTypeNames);
+    }
+
+    private canCast(a: Type, b: Type): boolean {
+        if (!(this.isPrimitiveType(a) && this.isPrimitiveType(b)))
+            return false;
+
+        if (typesEqual(a, b))
+            return true;
+
+        const castMatrix: { readonly [K in keyof typeof this.builtins.all]: PrimitiveType[]; } = {
+            unit: [],
+            bool: this.builtins.intigers,
+            char: this.builtins.intigers,
+            u8: this.builtins.numerics,
+            u16: this.builtins.numerics,
+            u32: this.builtins.numerics,
+            u64: this.builtins.numerics,
+            u128: this.builtins.numerics,
+            i8: this.builtins.numerics,
+            i16: this.builtins.numerics,
+            i32: this.builtins.numerics,
+            i64: this.builtins.numerics,
+            i128: this.builtins.numerics,
+            usize: this.builtins.numerics,
+            isize: this.builtins.numerics,
+            f32: [...this.builtins.intigers, ...this.builtins.floats],
+            f64: [...this.builtins.intigers, ...this.builtins.floats],
+        }
+
+        return typeIn(b, castMatrix[a.ref.name]);
+    }
+
+    private getCastExpressionType(cast: ast.CastExpression): Type {
+        return this.canCast(this.getExpressionType(cast.expr), this.getTySpecType(cast.to)) ?
+            this.getTySpecType(cast.to) :
+            { _ty: 'error' };
+    }
+
     private getBinaryExprType(e: ast.BinaryExpr): Type {
-        const lhsty = this.getType(e.left);
-        const rhsty = this.getType(e.right);
+        const lhsty = this.getExpressionType(e.left);
+        const rhsty = this.getExpressionType(e.right);
 
         switch (e.operator) {
             case '==':
@@ -164,9 +207,9 @@ class UncachedTypeService implements TypeService {
                 else
                     return { _ty: 'error' };
 
-            // default:
-            //     const _exhaust: never = e.operator;
-            //     return _exhaust;
+            default:
+                const _exhaust: never = e.operator;
+                return _exhaust;
         }
 
         // return { _ty: 'error' };
@@ -190,13 +233,13 @@ class UncachedTypeService implements TypeService {
     }
 
     private getPostfixExprType(e: ast.PostfixExpr): Type {
-        const lt = this.getType(e.left);
+        const lt = this.getExpressionType(e.left);
 
         if (ast.isCallExprSuffix(e.suffix)) {
             return isFunctionTy(lt) ? lt.ret : { _ty: 'error' };
         } else if (ast.isIndexExprSuffix(e.suffix)) {
             return isArrayTy(lt) ? lt.elem : { _ty: 'error' };
-        } else /* if (isMemberAccessExpr(e.suffix)) */ {
+        } else if (ast.isMemberAccessSuffix(e.suffix)) {
             const mem = e.suffix.member.ref;
 
             if (!mem || !isStructTy(lt))
@@ -208,10 +251,13 @@ class UncachedTypeService implements TypeService {
 
             return this.getTySpecType(mem.ty);
         }
+
+        // TODO: not possible...
+        return { _ty: 'error' };
     }
 
     private getPrefixUnaryExprType(e: ast.PrefixUnaryExpr): Type {
-        const ety = this.getType(e.expr);
+        const ety = this.getExpressionType(e.expr);
 
         switch (e.op) {
             case '!':
@@ -232,11 +278,18 @@ class UncachedTypeService implements TypeService {
                     return ety;
                 else
                     return { _ty: 'error' };
+
+            default:
+                const _exhaust: never = e.op;
+                return _exhaust;
         }
     }
 
     private getPromiseCheckExprType(e: ast.PromiseCheckExpr): Type {
-        const vt = this.getType(e.var);
+        if (!(ast.isVariableDeclaration(e.var.element.ref) || ast.isParameterDeclaration(e.var.element.ref)))
+            return { _ty: 'error' };
+
+        const vt = this.getTySpecType(e.var.element.ref.ty);
 
         for (const p of e.promises)
             if (!p.ref?.ty || !typesEqual(this.getTySpecType(p.ref?.ty), vt))
@@ -254,11 +307,16 @@ class UncachedTypeService implements TypeService {
         if (!attachedPromise)
             return { _ty: 'error' };
 
-        if (attachedPromise.promise?.ref?.ty)
-            return this.getTySpecType(attachedPromise.promise?.ref?.ty);
-
-        if (!attachedPromise.anonym)
+        if (ast.isNamedPromiseAttachment(attachedPromise.attachment)) {
+            if (!attachedPromise.attachment?.promise.ref)
             return { _ty: 'error' };
+
+            return this.getTySpecType(attachedPromise.attachment.promise.ref.ty);
+        }
+
+        if (!ast.isAnonymPromiseAttachment(attachedPromise.attachment))
+            // exhaust guard
+            return attachedPromise.attachment;
 
         const param = AstUtils.getContainerOfType(e, ast.isParameterDeclaration);
         if (param)
@@ -273,11 +331,12 @@ class UncachedTypeService implements TypeService {
 
     private getLiteralType(e: ast.Literal): Type {
         if (ast.isArrayLiteral(e)) {
+            // TODO: ?
             if (e.elements.length === 0)
                 return { _ty: 'array', elem: this.builtins.all.unit, size: 0 };
 
-            const elemTy = this.getType(e.elements[0]!);
-            if (e.elements.some(e => !typesEqual(elemTy, this.getType(e))))
+            const elemTy = this.getExpressionType(e.elements[0]!);
+            if (e.elements.some(e => !typesEqual(elemTy, this.getExpressionType(e))))
                 return { _ty: 'error' };
 
             return { _ty: 'array', elem: elemTy, size: e.elements.length };
@@ -306,27 +365,30 @@ class UncachedTypeService implements TypeService {
             return { _ty: 'error' };
     }
 
-    public getTySpecType(ty: ast.TySpec): Type {
-        if (ty.structTy?.ref) {
+    public getTySpecType(spec: ast.TySpec): Type {
+        if (ast.isTySpecStructRef(spec.ty)) {
+            if (!spec.ty.struct.ref)
+                return { _ty: 'error' };
+
             return {
                 _ty: 'struct',
-                ref: ty.structTy.ref,
+                ref: spec.ty.struct.ref,
             };
         }
 
-        if (ty.arrTy) {
+        if (ast.isArrayType(spec.ty)) {
             return {
                 _ty: 'array',
-                size: parseIntLit(ty.arrTy.size).num,
-                elem: this.getTySpecType(ty.arrTy.ty),
+                size: parseIntLit(spec.ty.size).num,
+                elem: this.getTySpecType(spec.ty.elemTy),
             };
         }
 
-        if (ty.fnTy) {
+        if (spec.ty) {
             return {
                 _ty: 'fn',
-                params: ty.fnTy.args.map(a => this.getTySpecType(a)),
-                ret: this.getTySpecType(ty.fnTy.ret),
+                params: spec.ty.args.map(a => this.getTySpecType(a)),
+                ret: this.getTySpecType(spec.ty.ret),
             };
         }
 
@@ -354,8 +416,8 @@ export class CachedTypeService extends UncachedTypeService {
         this.exprTypeCache = new WorkspaceCache(services.shared);
     }
 
-    public override getType(expr: ast.Expression): Type {
-        return this.exprTypeCache.get(expr, () => super.getType(expr));
+    public override getExpressionType(expr: ast.Expression): Type {
+        return this.exprTypeCache.get(expr, () => super.getExpressionType(expr));
     }
 
     public override getTySpecType(tySpec: ast.TySpec): Type {
@@ -363,6 +425,7 @@ export class CachedTypeService extends UncachedTypeService {
     }
 }
 
+// TODO: compatible
 export const typesEqual = (a: Type, b: Type): boolean => {
     if (isErrorTy(a) || isErrorTy(b))
         return false;

@@ -1,10 +1,12 @@
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
-import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '../../gen/language/generated/module.js';
-import { PromiseLangValidator, registerValidationChecks } from './promise-lang-validator.js';
-import { PromiseLangScopeProvider } from './promise-lang-scope-provider.js';
-import { PromiseLangWorkspaceManager } from './workspacemanager.js';
-import { CachedTypeService, TypeService } from './types.js';
 import { DeepPartial, type Module, inject } from 'langium';
+
+import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '../../gen/language/generated/module.js';
+
+import { PromiseLangValidator, registerValidationChecks } from './validators.js';
+import { PromiseLangWorkspaceManager } from './workspacemanager.js';
+import { PromiseLangScopeProvider } from './scope-provider.js';
+import { CachedTypeService, TypeService } from './types.js';
 
 /**
  * Declaration of custom services - add your own service classes here.

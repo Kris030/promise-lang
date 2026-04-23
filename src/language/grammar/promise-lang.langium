@@ -5,7 +5,7 @@ import "./expressions"
 import "./statements"
 import "./types"
 
-entry Module:
+entry Module returns Module:
     (declarations+=Declaration)*
 ;
 

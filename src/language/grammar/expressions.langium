@@ -13,34 +13,34 @@ terminal StringLiteralTerm: /(rz|zr|z|r)?"([^"\\]|\\[\s\S])*"/;
 terminal ID: /[_a-zA-Z][\w_]*/;
 // TODO: terminal FQN: ID ('::' ID)*;
 
-Expression:
+Expression returns Expression:
     PrefixUnaryExpr |
     BinaryExpr
 ;
 
-PostfixExpr infers Expression:
-    PrimaryExpr ({infer PostfixExpr.left=current} suffix=PostfixExprSuffix)*
+PostfixExpr returns PostfixExpr:
+    PrimaryExpr ({PostfixExpr.left=current} suffix=PostfixExprSuffix)*
 ;
 
-PostfixExprSuffix:
-    MemberAccessExpr |
+PostfixExprSuffix returns PostfixExprSuffix:
+    MemberAccessSuffix |
     IndexExprSuffix  |
     CallExprSuffix
 ;
 
-MemberAccessExpr:
-    '.' member=[StructMemberDeclaration]
+MemberAccessSuffix returns MemberAccessSuffix:
+    '.' member=[StructMemberDeclaration:ID]
 ;
 
-IndexExprSuffix:
+IndexExprSuffix returns IndexExprSuffix:
     '[' idx=Expression ']'
 ;
 
-CallExprSuffix:
+CallExprSuffix returns CallExprSuffix:
     '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
 ;
 
-infix BinaryExpr on PostfixExpr:
+infix BinaryExpr on PostfixExpr returns BinaryExpr:
     '*' | '/' | '%'
     > '+' | '-'
     > '>>' | '<<'
@@ -53,45 +53,47 @@ infix BinaryExpr on PostfixExpr:
     > '..' | '..='
 ;
 
-PrimaryExpr infers Expression:
-    '(' Expression ')' |
-    PromiseCheckExpr   |
-    ElementReferenceExpr |
+PrimaryExpr returns Expression:
     PromiseSubjectReference |
+    ElementReferenceExpr    |
+    ArraySizeExpression     |
+    '(' Expression ')'      |
+    PromiseCheckExpr        |
+    CastExpression          |
     Literal
 ;
 
 terminal PromiseSubjectVariable: '$';
 
-ElementReferenceExpr:
+ElementReferenceExpr returns ElementReferenceExpr:
     element=[NamedElementDecl:ID]
 ;
 
-PromiseSubjectReference:
+PromiseSubjectReference returns Expression:
     {infer PromiseSubjectReference} '$'
 ;
 
-BooleanLiteral:
+BooleanLiteral returns BooleanLiteral:
     val=BooleanLiteralTerm
 ;
 
-FloatLiteral:
+FloatLiteral returns FloatLiteral:
     val=FloatLiteralTerm
 ;
 
-StringLiteral:
+StringLiteral returns StringLiteral:
     val=StringLiteralTerm
 ;
 
-CharLiteral:
+CharLiteral returns CharLiteral:
     val=CharLiteralTerm
 ;
 
-IntLiteral:
+IntLiteral returns IntLiteral:
     val=IntLiteralTerm
 ;
 
-Literal:
+Literal returns Literal:
     BooleanLiteral |
     StringLiteral  |
     StructLiteral  |
@@ -101,24 +103,32 @@ Literal:
     IntLiteral
 ;
 
-StructLiteralMember:
-    member=[StructMemberDeclaration] ':' value=Expression
+StructLiteralMember returns StructLiteralMember:
+    member=[StructMemberDeclaration:ID] ':' value=Expression
 ;
 
-StructLiteral:
-    ty=[StructDeclaration] 
+StructLiteral returns StructLiteral:
+    ty=[StructDeclaration:ID] 
     '{' (members+=StructLiteralMember (',' members+=StructLiteralMember)* ','?)? '}'
 ;
 
-ArrayLiteral:
+ArrayLiteral returns ArrayLiteral:
     '[' (elements+=Expression (',' elements+=Expression)* ','?)? ']'
 ;
 
-PrefixUnaryExpr:
+PrefixUnaryExpr returns PrefixUnaryExpr:
     op=('!' | '~' | '+' | '-')
     expr=Expression
 ;
 
-PromiseCheckExpr:
+PromiseCheckExpr returns PromiseCheckExpr:
     '#' var=ElementReferenceExpr ('?' promises+=[NamedPromiseDeclaration:ID])+
+;
+
+ArraySizeExpression returns ArraySizeExpression:
+    'array_size' '(' expr=Expression ')'
+;
+
+CastExpression returns CastExpression:
+    'cast' '(' expr=Expression ',' to=TySpec ')'
 ;

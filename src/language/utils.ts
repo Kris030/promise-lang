@@ -11,7 +11,7 @@ export const parseIntLit = (il: ast.IntLiteral): {
     // has to succeed, otherwise it couldn't have been parsed as an int literal
     const [_, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)!;
 
-    if (!num || !type)
+    if (!num)
         throw Error('int lit unmatched??');
 
     return {
@@ -29,9 +29,6 @@ export const parseFloatLit = (fl: ast.FloatLiteral): {
     const [_, whole1, frac, type1, whole2, type2] = ast.PromiseLangTerminals.FloatLiteralTerm.exec(fl.val)!;
 
     const whole = whole1 ?? whole2;
-
-    if (!whole)
-        throw Error('float lit unmatched??');
 
     return {
         floatType: ((type1 ?? type2) as BuiltinFloatTypeNames | undefined) ?? 'f32',

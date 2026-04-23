@@ -20,8 +20,9 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
                 EMPTY_SCOPE;
         } else if (ast.isElementReferenceExpr(cont) && context.property === 'ref') {
             return this.getVariablesInScope(cont);
-        } else if (ast.isMemberAccessExpr(cont)) {
-            const ty = this.tys.getType(cont.$container.left);
+        } else if (ast.isMemberAccessSuffix(cont)) {
+            // TODO: $container is generic ASTNode
+            const ty = this.tys.getExpressionType((cont.$container as ast.PostfixExpr).left);
 
             if (isStructTy(ty))
                 return super.createScopeForNodes(ty.ref.members);

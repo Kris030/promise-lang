@@ -1,0 +1,6 @@
+
+// fn a() -> u8 {}
+
+promise u8 neq(a: u8) => $ != a;
+
+let xd: bool = (1);

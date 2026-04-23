@@ -1,6 +1,6 @@
 import "./promise-lang"
 
-ReturnStmt:
+ReturnStmt returns ReturnStmt:
     'return' (expr=Expression)? ';'
 ;
 
@@ -13,29 +13,29 @@ ReturnStmt:
 
 // interface ElseStmt extends CompositeStatement {}
 
-IfStmt:
+IfStmt returns IfStmt:
     'if' '(' condition=Expression ')' block=BlockStmt
 
-    ('else' (else=BlockStmt | elif=IfStmt))?
+    ('else' else=(BlockStmt | IfStmt))?
 ;
 
-LoopStmt:
+LoopStmt returns LoopStmt:
     'loop' block=BlockStmt
 ;
 
-WhileLoopStmt:
+WhileLoopStmt returns WhileLoopStmt:
     'while' '(' condition=Expression ')' block=BlockStmt
 ;
 
-BlockStmt:
+BlockStmt returns BlockStmt:
     '{' (stmts+=Statement)* '}'
 ;
 
-AssignmentStmt:
+AssignmentStmt returns AssignmentStmt:
     left=Expression '=' val=Expression ';'
 ;
 
-Statement:
+Statement returns Statement:
     AssignmentStmt |
     WhileLoopStmt  |
     Declaration    |

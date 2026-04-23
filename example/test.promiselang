@@ -1,6 +1,19 @@
 
 let xd: bool = (1);
 
+struct Loop1 {
+    // a: Loop1,
+    b: Loop2,
+}
+
+struct Loop2 {
+    a: Loop3,
+}
+
+struct Loop3 {
+    a: [Loop1; 1],
+}
+
 struct Vec2 {
     x: f32,
     y: f32,
@@ -9,8 +22,8 @@ struct Vec2 {
 
 promise u8 eq(v: u8) => $ == v;
 
-promise u8 positive1 => $ > 0;
-promise u8 positive2 { $ > 0 }
+promise i32 positive1 => $ > 0;
+promise i32 positive2 { $ > 0 }
 promise u8 between(s: u8, e: u8) { s <= $ && $ <= e }
 
 fn test1() -> bool {
@@ -53,28 +66,26 @@ fn main(argc: usize, argv: [char; 123]) -> unit {
         
     }
 
+    let x: i128 = 1;
+
     loop {
         if (1 * foo == 1 / 3) {
             return;
         }
     }
 
-    foo = arr.len;
-    foo = arr.len();
-    foo = arr.len();
-
-    let b: bool = i < arr;
-    let b: bool = i < (arr.len);
-    let b: bool = i < arr.len;
+    foo = cast(array_size(arr), i32);
+    foo = cast(array_size(arr), i32);
+    foo = cast(array_size(arr), i32);
 
     let i: usize = 0;
-    while (i < arr.len()) {
-        arr[i] = argv[i - 1];
-        i = i + 1;
+    let b: bool = i < array_size(arr);
+
+    while (i < array_size(arr)) {
+        arr[i] = argv[i - 1usize];
+        i = i + 1usize;
     }
 }
-
-
 
 promise f32 notEq(val: f32) => $ != val;
 
@@ -86,7 +97,7 @@ fn asd() -> unit {
     let v: Vec2 = Vec2 { x: 123, y: 321 };
     let a: f32 = input();
 
-    if (a != 0) {
+    if (a != .0) {
         // 
         v = div(v, a);
     }
