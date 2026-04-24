@@ -3,4 +3,4 @@
 
 promise u8 neq(a: u8) => $ != a;
 
-let xd: bool = (1);
+// let xd: bool = (1);

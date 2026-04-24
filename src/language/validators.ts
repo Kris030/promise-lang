@@ -1,11 +1,9 @@
-import type { AstNode, ValidationAcceptor, ValidationChecks } from 'langium';
+import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
 
 import * as ast from '../../gen/language/generated/ast.js';
 
-import { isArrayTy, isErrorTy, isStructTy, TypeService } from './types.js';
+import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, TypeService, typeToString } from './types.js';
 import type { PromiseLangServices } from './promise-lang-module.js';
-
-// import { Arith, Bool, Solver as Z3Solver, init, Context as Z3Context } from 'z3-solver';
 
 export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.PromiseLangValidator;
@@ -19,14 +17,27 @@ export function registerValidationChecks(services: PromiseLangServices) {
         StructLiteral: [
             validator.validateStructLiteralMembers,
         ],
-        // FunctionDefinition: [
-        //     validator.validateFunctionPromises,
-        // ],
         Expression: [
             validator.validateExpressionTypes,
         ],
+        AssignmentStmt: [
+            validator.validateAssignmentType,
+        ],
+        FunctionDefinition: [
+            validator.validateFunctionHasReturn,
+        ],
+        ReturnStmt: [
+            validator.validateReturnType,
+        ],
+        VariableDeclaration: [
+            validator.validateNoTopLevelVariableDeclaration,
+            validator.validateVariableDeclarationType,
+        ],
         NamedPromiseDeclaration: [
-            validator.validateNamedPromiseDeclaration,
+            validator.validateNamedPromiseReturnType,
+        ],
+        CallExprSuffix: [
+            validator.validateCallExpressionArgTypes,
         ],
     };
 
@@ -34,8 +45,6 @@ export function registerValidationChecks(services: PromiseLangServices) {
     // registry.register(checks, validator, 'fast');
     // TODO: registry.register(checks, validator, 'slow');
 }
-
-// const { Context: Z3ContextCtr } = await init();
 
 export class PromiseLangValidator {
 
@@ -88,15 +97,6 @@ export class PromiseLangValidator {
         }
     }
 
-    // FIXME: NamedPromiseDeclaration for all expressions...?
-    validateNamedPromiseDeclaration(d: ast.NamedPromiseDeclaration, accept: ValidationAcceptor) {
-        if (ast.isNamedPromiseDeclaration(d)) {
-            if (!d.ty)
-                accept('error', 'no ty for named promise declaration????', { node: d });
-        } else
-            console.log(`validateNamedPromiseDeclaration for ${(d as AstNode).$type}????`);
-    }
-
     validateExpressionTypes(e: ast.Expression, accept: ValidationAcceptor) {
         if (isErrorTy(this.types.getExpressionType(e)))
             accept('error', 'expression has error type', { node: e });
@@ -139,42 +139,86 @@ export class PromiseLangValidator {
         }
     }
 
-    validateCallExpression(call: ast.CallExprSuffix, accept: ValidationAcceptor): void {
-        void accept;
-        void call;
+    validateAssignmentType(ass: ast.AssignmentStmt, accept: ValidationAcceptor): void {
+        const tyl = this.types.getExpressionType(ass.left);
+        const tyr = this.types.getExpressionType(ass.val);
 
-        // const fn = call.$container.left;
+        if (!typesCompatible(tyl, tyr)) {
+            accept(
+                'error',
+                `can't assign value of type ${typeToString(tyl)} to variable of type ${typeToString(tyr)}`,
+                { node: ass }
+            );
+        }
+    }
+
+    validateFunctionHasReturn(func: ast.FunctionDefinition, accept: ValidationAcceptor): void {
+        if (typesCompatible(this.types.getTySpecType(func.returnTy), this.types.builtins.all.unit))
+            return;
+
+        if (!AstUtils.streamAllContents(func).find(ast.isReturnStmt))
+            accept('error', 'function has no return statement', { node: func.returnTy });
+    }
+
+    validateReturnType(ret: ast.ReturnStmt, accept: ValidationAcceptor) {
+        const func = AstUtils.getContainerOfType(ret, ast.isFunctionDefinition);
+        if (!func)
+            return;
+
+        const retTy = ret.expr ? this.types.getExpressionType(ret.expr) : this.types.builtins.all.unit;
+        const funcRetTy = this.types.getTySpecType(func.returnTy);
+
+        if (!typesCompatible(funcRetTy, retTy))
+            accept('error', `function has return type ${typeToString(funcRetTy)}, not ${typeToString(retTy)}`, { node: ret });
+    }
+
+    validateNamedPromiseReturnType(np: ast.NamedPromiseDeclaration, accept: ValidationAcceptor) {
+        const ty = this.types.getExpressionType(np.expr);
+
+        if (!typesCompatible(this.types.builtins.all.bool, ty))
+            accept('error', `promises have to be boolean predicates, but expression has has return type ${typeToString(ty)}`, { node: np.expr });
+    }
+
+    validateNoTopLevelVariableDeclaration(varDecl: ast.VariableDeclaration, accept: ValidationAcceptor): void {
+        if (ast.isModule(varDecl.$container))
+            accept('error', 'variables can\'t be declared in the module scope', { node: varDecl });
+    }
+
+    validateVariableDeclarationType(varDecl: ast.VariableDeclaration, accept: ValidationAcceptor): void {
+        const eTy = this.types.getExpressionType(varDecl.initial);
+        const vTy = this.types.getTySpecType(varDecl.ty);
+
+        if (!typesCompatible(vTy, eTy))
+            accept('error', `variable has type ${typeToString(vTy)} but is assigned ${typeToString(eTy)}`, { node: varDecl });
+    }
+
+    validateCallExpressionArgTypes(call: ast.CallExprSuffix, accept: ValidationAcceptor): void {
+        const ft = this.types.getExpressionType(call.$container.left);
+        if (!isFunctionTy(ft)) {
+            accept('error', 'calling non-function expression', { node: call.$container.$container! });
+            return;
+        }
+
+        if (ft.params.length !== call.args.length)
+            accept('error', 'calling with different argument count', { node: call.$container.$container! });
+
+        const c = Math.min(call.args.length, ft.params.length);
+        for (let i = 0; i < c; i++) {
+            const cTy = this.types.getExpressionType(call.args[i]!);
+            const fTy = ft.params[i]!;
+
+            if (!typesCompatible(cTy, fTy)) {
+                accept(
+                    'error',
+                    `invalid argument type ${typeToString(cTy)}, should be ${typeToString(fTy)}`,
+                    { node: call.args[i]! }
+                );
+            }
+        }
     }
 
     validateFunctionPromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor): void {
         void accept;
         void fn;
-        // const ctx = Z3ContextCtr(fn.name);
-        // const solver = new ctx.Solver();
-
-        // exprToZ3(undefined!, ctx, solver);
     }
 }
-
-// false + 10 + 20
-// TODO: z3 as job with timeout
-
-// function exprToZ3<Name extends string>(expr: ast.Expression, ctx: Z3Context<Name>, solver: Z3Solver<Name>): Arith<Name> | Bool<Name> | null {
-
-//     // expr.$cstNode?.text
-//     if (ast.isPrefixUnaryExpr(expr)) {
-//         const inner = exprToZ3(expr.expr, ctx, solver);
-
-//         if (!inner)
-//             return null;
-
-//         switch (expr.op) {
-//             case '!': return ctx.Not(inner);
-//             case '+': return inner;
-//             case '-': return inner.neg();
-//             case '~': return;
-//         }
-//     }
-
-//     return null;
-// }

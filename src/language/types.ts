@@ -23,6 +23,9 @@ export type PrimitiveType = StructType & { ref: { name: BuiltinTypeNames; member
 export interface TypeService {
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
+
+    get builtins(): NonNullable<UncachedTypeService['_builtins']>;
+
 }
 
 class UncachedTypeService implements TypeService {
@@ -43,7 +46,7 @@ class UncachedTypeService implements TypeService {
         readonly numerics: PrimitiveType[];
     };
 
-    private get builtins(): NonNullable<typeof this._builtins> {
+    public get builtins(): NonNullable<typeof this._builtins> {
         return this._builtins ??= this.createBuiltins();
     }
 
@@ -111,7 +114,7 @@ class UncachedTypeService implements TypeService {
         if (!(this.isPrimitiveType(a) && this.isPrimitiveType(b)))
             return false;
 
-        if (typesEqual(a, b))
+        if (typesCompatible(a, b))
             return true;
 
         const castMatrix: { readonly [K in keyof typeof this.builtins.all]: PrimitiveType[]; } = {
@@ -150,21 +153,21 @@ class UncachedTypeService implements TypeService {
         switch (e.operator) {
             case '==':
             case '!=':
-                if (typesEqual(lhsty, rhsty))
+                if (typesCompatible(lhsty, rhsty))
                     return this.builtins.all.bool;
                 else
                     return { _ty: 'error' };
 
             case '&&':
             case '||':
-                if (typesEqual(lhsty, this.builtins.all.bool) && typesEqual(rhsty, this.builtins.all.bool))
+                if (typesCompatible(lhsty, this.builtins.all.bool) && typesCompatible(rhsty, this.builtins.all.bool))
                     return this.builtins.all.bool;
                 else
                     return { _ty: 'error' };
 
             case '&':
             case '|':
-                if (typeIn(lhsty, this.builtins.intigers) && typesEqual(lhsty, rhsty))
+                if (typeIn(lhsty, this.builtins.intigers) && typesCompatible(lhsty, rhsty))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -173,7 +176,7 @@ class UncachedTypeService implements TypeService {
             case '>':
             case '<=':
             case '>=':
-                if (typeIn(lhsty, this.builtins.numerics) && typesEqual(lhsty, rhsty))
+                if (typeIn(lhsty, this.builtins.numerics) && typesCompatible(lhsty, rhsty))
                     return this.builtins.all.bool;
                 else
                     return { _ty: 'error' };
@@ -190,7 +193,7 @@ class UncachedTypeService implements TypeService {
             case '*':
             case '%':
             case '/':
-                if (typeIn(lhsty, this.builtins.numerics) && typesEqual(lhsty, rhsty))
+                if (typeIn(lhsty, this.builtins.numerics) && typesCompatible(lhsty, rhsty))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -200,9 +203,9 @@ class UncachedTypeService implements TypeService {
             case '..=': throw new Error('ranges not yet implemented');
 
             case '^':
-                if (typesEqual(lhsty, this.builtins.all.bool) && typesEqual(rhsty, this.builtins.all.bool))
+                if (typesCompatible(lhsty, this.builtins.all.bool) && typesCompatible(rhsty, this.builtins.all.bool))
                     return this.builtins.all.bool;
-                else if (typeIn(lhsty, this.builtins.intigers) && typesEqual(lhsty, rhsty))
+                else if (typeIn(lhsty, this.builtins.intigers) && typesCompatible(lhsty, rhsty))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -261,7 +264,7 @@ class UncachedTypeService implements TypeService {
 
         switch (e.op) {
             case '!':
-                if (typesEqual(ety, this.builtins.all.bool))
+                if (typesCompatible(ety, this.builtins.all.bool))
                     return this.builtins.all.bool;
                 else
                     return { _ty: 'error' };
@@ -292,7 +295,7 @@ class UncachedTypeService implements TypeService {
         const vt = this.getTySpecType(e.var.element.ref.ty);
 
         for (const p of e.promises)
-            if (!p.ref?.ty || !typesEqual(this.getTySpecType(p.ref?.ty), vt))
+            if (!p.ref?.ty || !typesCompatible(this.getTySpecType(p.ref?.ty), vt))
                 return { _ty: 'error' };
 
         return this.builtins.all.bool;
@@ -336,7 +339,7 @@ class UncachedTypeService implements TypeService {
                 return { _ty: 'array', elem: this.builtins.all.unit, size: 0 };
 
             const elemTy = this.getExpressionType(e.elements[0]!);
-            if (e.elements.some(e => !typesEqual(elemTy, this.getExpressionType(e))))
+            if (e.elements.some(e => !typesCompatible(elemTy, this.getExpressionType(e))))
                 return { _ty: 'error' };
 
             return { _ty: 'array', elem: elemTy, size: e.elements.length };
@@ -426,7 +429,7 @@ export class CachedTypeService extends UncachedTypeService {
 }
 
 // TODO: compatible
-export const typesEqual = (a: Type, b: Type): boolean => {
+export const typesCompatible = (a: Type, b: Type): boolean => {
     if (isErrorTy(a) || isErrorTy(b))
         return false;
 
@@ -441,16 +444,34 @@ export const typesEqual = (a: Type, b: Type): boolean => {
             return false;
 
         for (let i = 0; i < a.params.length; i++)
-            if (!typesEqual(a.params[i]!, (b as FunctionType).params[i]!))
+            if (!typesCompatible(a.params[i]!, (b as FunctionType).params[i]!))
                 return false;
 
-        return typesEqual(a.ret, (b as FunctionType).ret);
+        return typesCompatible(a.ret, (b as FunctionType).ret);
     }
 
     if (isArrayTy(a))
-        return a.size === (b as ArrayType).size && typesEqual(a.elem, (b as ArrayType).elem);
+        return a.size === (b as ArrayType).size && typesCompatible(a.elem, (b as ArrayType).elem);
 
     return false;
 }
 
-export const typeIn = (a: Type, ts: Type[]): boolean => ts.some(t => typesEqual(a, t));
+export const typeIn = (a: Type, ts: Type[]): boolean => ts.some(t => typesCompatible(a, t));
+
+export function typeToString(ty: Type): string {
+    if (isStructTy(ty))
+        return ty.ref.name;
+
+    if (isArrayTy(ty))
+        return `[${typeToString(ty.elem)}; ${ty.size}]`;
+
+    if (isFunctionTy(ty))
+        return `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}`;
+
+    if (!isErrorTy(ty)) {
+        const exhaust: never = ty;
+        return exhaust;
+    }
+
+    return '<error>';
+}

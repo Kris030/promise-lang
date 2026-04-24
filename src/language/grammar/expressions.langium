@@ -8,7 +8,7 @@ terminal IntLiteralTerm: /(\d+)(usize|isize|u8|u16|u32|u64|u128|i8|i16|i32|i64|i
 terminal CharLiteralTerm: /'(\\[nrt0\\]|[^\n\r\\])'/;
 
 // source: https://gist.github.com/cellularmitosis/6fd5fc2a65225364f72d3574abd9d5d5
-terminal StringLiteralTerm: /(rz|zr|z|r)?"([^"\\]|\\[\s\S])*"/;
+terminal StringLiteralTerm: /(rz|zr|z|r)?"(([^"\\]|\\[\s\S])*)"/;
 
 terminal ID: /[_a-zA-Z][\w_]*/;
 // TODO: terminal FQN: ID ('::' ID)*;
