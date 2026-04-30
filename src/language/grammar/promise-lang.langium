@@ -1,8 +1,11 @@
 grammar PromiseLang
 
+import "./metamodel"
+
 import "./declarations"
 import "./expressions"
 import "./statements"
+import "./promises"
 import "./types"
 
 entry Module returns Module:

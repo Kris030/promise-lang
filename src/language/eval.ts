@@ -1,0 +1,274 @@
+import { PromiseLangServices } from './promise-lang-module.js';
+import * as ast from '../../gen/language/generated/ast.js';
+import { isArrayTy, isStructTy, StructType, typeIn, typesCompatible } from './types.js';
+import { BuiltinIntegerTypeNames } from './builtins.js';
+import { parseCharLit, parseIntLit, parseStrLit } from './utils.js';
+
+export type ConstValue =
+    ConstBooleanValue |
+    ConstIntegerValue |
+    ConstStructValue |
+    ConstArrayValue |
+    ConstCharValue;
+
+export type ConstStructValue = { _vty: 'struct', ref: ast.StructDeclaration; members: { [K: string]: ConstValue; }; };
+export type ConstArrayValue = { _vty: 'array', size: number; members: ConstValue[]; };
+export type ConstCharValue = { _vty: 'char', buf: Uint32Array<ArrayBuffer>; };
+export type ConstBooleanValue = { _vty: 'boolean', val: boolean; };
+export type ConstIntegerValue = { _vty: 'integer', val: number; };
+
+export const isConstStructValue = (v: ConstValue | undefined | null): v is ConstStructValue => v?._vty === 'struct';
+export const isConstArrayValue = (v: ConstValue | undefined | null): v is ConstArrayValue => v?._vty === 'array';
+export const isConstCharValue = (v: ConstValue | undefined | null): v is ConstCharValue => v?._vty === 'char';
+export const isConstBooleanValue = (v: ConstValue | undefined | null): v is ConstBooleanValue => v?._vty === 'boolean';
+export const isConstIntegerValue = (v: ConstValue | undefined | null): v is ConstIntegerValue => v?._vty === 'integer';
+
+const structC = (ref: ast.StructDeclaration, members: ConstStructValue['members']): ConstStructValue => ({
+    _vty: 'struct', ref, members,
+});
+
+const arrayC = (size: number, members: ConstValue[]): ConstArrayValue => ({
+    _vty: 'array', members, size,
+});
+
+const charC = (buf: ConstCharValue['buf']): ConstCharValue => ({
+    _vty: 'char', buf,
+});
+
+const booleanC = (val: boolean): ConstBooleanValue => ({
+    _vty: 'boolean', val,
+});
+
+const integerC = (val: number): ConstIntegerValue => ({
+    _vty: 'integer', val,
+});
+
+function checkNeq(l: ConstValue, r: ConstValue): boolean {
+    switch (l._vty) {
+        case 'boolean': return l.val !== (r as ConstBooleanValue).val;
+        case 'integer': return l.val !== (r as ConstIntegerValue).val;
+
+        case 'char':
+            const rc = r as ConstCharValue;
+            return l.buf.byteLength !== rc.buf.byteLength || rc.buf.some((b, i) => b !== rc.buf[i]);
+
+        case 'struct':
+            const rs = r as ConstStructValue;
+            return Object.entries(l.members).some(([m, v]) => rs.members[m] !== v);
+
+        case 'array':
+            const ra = r as ConstArrayValue;
+            return l.members.some((v, i) => v !== ra.members[i]);
+
+        default:
+            const exhaust: never = l;
+            return exhaust;
+    }
+}
+
+export class ConstEvaluator {
+
+    private readonly services: PromiseLangServices;
+
+    constructor(services: PromiseLangServices) {
+        this.services = services;
+    }
+
+    public evaluateConstExpr(e: ast.Expression): ConstValue | null {
+        if (ast.isLiteral(e)) {
+            if (ast.isBooleanLiteral(e)) {
+                return booleanC(e.val);
+            } else if (ast.isStringLiteral(e)) {
+                const sl = parseStrLit(e);
+
+                const arr = new Array<ConstCharValue>(sl.binary.length);
+                for (let i = 0; i < arr.length; i++)
+                    arr[i] = charC(sl.binary.subarray(i, i + 1));
+
+                return arrayC(sl.binary.length, arr);
+            } else if (ast.isStructLiteral(e)) {
+                if (!e.ty.ref)
+                    return null;
+
+                return structC(
+                    e.ty.ref,
+                    Object.fromEntries(
+                        e.members.map(m => [m.member.ref?.name, this.evaluateConstExpr(m.value)])
+                    )
+                );
+            } else if (ast.isFloatLiteral(e)) {
+                throw new Error('floats not supported in const expressions');
+            } else if (ast.isArrayLiteral(e)) {
+                const a = e.elements.map(el => this.evaluateConstExpr(el));
+                if (a.includes(null))
+                    return null;
+
+                if (e.repeat) {
+                    const c = this.evaluateConstExpr(e.repeat.repeatCount);
+                    if (!isConstIntegerValue(c))
+                        return null;
+
+                    const rep = e.repeat.toFill ? a.length - c.val : c.val - 1;
+
+                    a.length += rep;
+                    a.fill(a[a.length - rep - 1]!, a.length - rep, a.length);
+                }
+
+                return arrayC(e.elements.length, a as ConstValue[]);
+            } else if (ast.isCharLiteral(e)) {
+                return charC(parseCharLit(e).binary);
+            } else if (ast.isIntLiteral(e)) {
+                return integerC(parseIntLit(e).num);
+            } else
+                return null;
+        } else if (ast.isArraySizeExpression(e)) {
+            const t = ast.isTySpec(e.subject) ?
+                this.services.TypeService.getTySpecType(e.subject) :
+                this.services.TypeService.getExpressionType(e.subject);
+
+            if (e.memberRef) {
+                if (!(isStructTy(t) && e.memberRef.ref))
+                    return null;
+
+                const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
+                if (!isArrayTy(memTy))
+                    return null;
+
+                return { _vty: 'integer', val: memTy.size };
+            } else {
+                if (!isArrayTy(t))
+                    return null;
+
+                return { _vty: 'integer', val: t.size };
+            }
+        } else if (ast.isPromiseCheckExpr(e)) {
+            // TODO:
+            throw new Error('can\'t evaluate promise check at compile time yet');
+        } else if (ast.isPrefixUnaryExpr(e)) {
+            const exp = this.evaluateConstExpr(e.expr);
+
+            switch (e.op) {
+
+                case '!': return isConstBooleanValue(exp) ? booleanC(!exp.val) : null;
+                case '-': return isConstIntegerValue(exp) ? integerC(-exp.val) : null;
+                case '+': return isConstIntegerValue(exp) ? integerC(exp.val) : null;
+                case '~': return isConstIntegerValue(exp) ? integerC(~exp.val) : null;
+
+                default:
+                    const exhaust: never = e.op;
+                    return exhaust;
+            }
+        } else if (ast.isCastExpression(e)) {
+            const exp = this.evaluateConstExpr(e.expr);
+
+            if (!exp)
+                return null;
+
+            const toT = this.services.TypeService.getTySpecType(e.to);
+
+            if (isConstIntegerValue(exp)) {
+                if (typeIn(toT, this.services.TypeService.builtins.intigers)) {
+                    const bits = Number(((toT as StructType).ref.name as BuiltinIntegerTypeNames).substring(1));
+                    return integerC(exp.val & ((1 << bits) - 1));
+                }
+
+                if (typesCompatible(toT, this.services.TypeService.builtins.all.char)) {
+                    const a = integerC(exp.val & 0xffffffff);
+
+                    const buf = new Uint32Array<ArrayBuffer>(new ArrayBuffer(4));
+                    buf.set([a.val]);
+
+                    return charC(buf);
+                }
+
+                return null;
+            } else if (isConstBooleanValue(exp)) {
+                if (typeIn(toT, this.services.TypeService.builtins.intigers)) {
+                    return integerC(exp.val ? 1 : 0);
+                }
+
+                return null;
+            } else if (isConstCharValue(exp)) {
+
+                return null;
+            } else
+                return null;
+
+        } else if (ast.isPostfixExpr(e)) {
+            const exp = this.evaluateConstExpr(e.left);
+            if (!exp)
+                return null;
+
+            if (ast.isMemberAccessSuffix(e.suffix)) {
+                return isConstStructValue(exp) && e.suffix.member.ref?.name ?
+                    exp.members[e.suffix.member.ref.name] ?? null : null;
+            }
+
+            if (ast.isCallExprSuffix(e.suffix)) {
+                throw Error('can\'t call functions in constant expressions');
+            }
+
+            if (ast.isIndexExprSuffix(e.suffix)) {
+                if (!isConstArrayValue(exp))
+                    throw new Error('only arrays can be indexed');
+
+                const idx = this.evaluateConstExpr(e.suffix.idx);
+
+                if (!isConstIntegerValue(idx))
+                    throw new Error('arrays can only be indexed with integers');
+
+                if (idx.val < 0 || idx.val >= exp.size)
+                    throw new Error('index out of range');
+
+                return exp.members[idx.val] ?? null;
+            }
+
+            const exhaust: never = e.suffix;
+            return exhaust;
+        } else if (ast.isBinaryExpr(e)) {
+            const l = this.evaluateConstExpr(e.left);
+            const r = this.evaluateConstExpr(e.right);
+
+            if (!l || !r || l._vty !== r._vty)
+                return null;
+
+            switch (e.operator) {
+                case '==': return booleanC(!checkNeq(l, r));
+                case '!=': return booleanC(checkNeq(l, r));
+
+                case '%': return isConstIntegerValue(l) ? integerC(l.val % (r as ConstIntegerValue).val) : null;
+                case '*': return isConstIntegerValue(l) ? integerC(l.val * (r as ConstIntegerValue).val) : null;
+                case '+': return isConstIntegerValue(l) ? integerC(l.val + (r as ConstIntegerValue).val) : null;
+                case '-': return isConstIntegerValue(l) ? integerC(l.val - (r as ConstIntegerValue).val) : null;
+                case '/': return isConstIntegerValue(l) ? integerC(l.val / (r as ConstIntegerValue).val) : null;
+                case '&': return isConstIntegerValue(l) ? integerC(l.val & (r as ConstIntegerValue).val) : null;
+                case '|': return isConstIntegerValue(l) ? integerC(l.val | (r as ConstIntegerValue).val) : null;
+                case '<<': return isConstIntegerValue(l) ? integerC(l.val << (r as ConstIntegerValue).val) : null;
+                case '>>': return isConstIntegerValue(l) ? integerC(l.val >> (r as ConstIntegerValue).val) : null;
+
+                case '^':
+                    if (isConstIntegerValue(l))
+                        return integerC(l.val ^ (r as ConstIntegerValue).val);
+                    else if (isConstBooleanValue(l))
+                        return booleanC(l.val !== (r as ConstBooleanValue).val);
+                    else
+                        return null;
+
+
+                case '&&': return isConstBooleanValue(l) ? booleanC(l.val && (r as ConstBooleanValue).val) : null;
+                case '||': return isConstBooleanValue(l) ? booleanC(l.val || (r as ConstBooleanValue).val) : null;
+
+                case '<': return isConstIntegerValue(l) ? booleanC(l.val < (r as ConstIntegerValue).val) : null;
+                case '<=': return isConstIntegerValue(l) ? booleanC(l.val <= (r as ConstIntegerValue).val) : null;
+                case '>': return isConstIntegerValue(l) ? booleanC(l.val > (r as ConstIntegerValue).val) : null;
+                case '>=': return isConstIntegerValue(l) ? booleanC(l.val >= (r as ConstIntegerValue).val) : null;
+
+                default:
+                    const exhaust: never = e.operator;
+                    return exhaust;
+            }
+
+        } else
+            return null;
+    }
+}

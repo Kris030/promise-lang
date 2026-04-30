@@ -1,18 +1,33 @@
-import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, LangiumCoreServices, ReferenceInfo, Scope } from "langium";
+import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, ReferenceInfo, Scope } from "langium";
+import { PromiseLangServices } from "./promise-lang-module.js";
 import * as ast from "../../gen/language/generated/ast.js";
-import { TypeService, isStructTy } from "./types.js";
+import { isArrayTy, isStructTy } from "./types.js";
 
 export class PromiseLangScopeProvider extends DefaultScopeProvider {
 
-    private tys: TypeService;
+    private readonly services: PromiseLangServices;
 
-    constructor(services: LangiumCoreServices, tys: TypeService) {
+    constructor(services: PromiseLangServices) {
         super(services);
-        this.tys = tys;
+
+        this.services = services;
     }
 
     override getScope(context: ReferenceInfo): Scope {
         const cont = context.container;
+
+        if (context.property === 'memberRef' && ast.isArraySizeExpression(cont)) {
+            const ty = ast.isTySpec(cont.subject) ?
+                this.services.TypeService.getTySpecType(cont.subject) :
+                this.services.TypeService.getExpressionType(cont.subject);
+
+            if (isStructTy(ty))
+                return this.createScopeForNodes(
+                    ty.ref.members.filter(m => isArrayTy(this.services.TypeService.getTySpecType(m.ty)))
+                );
+            else
+                return EMPTY_SCOPE;
+        }
 
         if (ast.isStructLiteralMember(cont) && context.property === 'member') {
             return cont.$container.ty.ref?.members ?
@@ -21,8 +36,7 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
         } else if (ast.isElementReferenceExpr(cont) && context.property === 'ref') {
             return this.getVariablesInScope(cont);
         } else if (ast.isMemberAccessSuffix(cont)) {
-            // TODO: $container is generic ASTNode
-            const ty = this.tys.getExpressionType((cont.$container as ast.PostfixExpr).left);
+            const ty = this.services.TypeService.getExpressionType(cont.$container.left);
 
             if (isStructTy(ty))
                 return super.createScopeForNodes(ty.ref.members);

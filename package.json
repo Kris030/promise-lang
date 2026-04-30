@@ -1,6 +1,6 @@
 {
     "name": "promise-lang-editor",
-    "description": "Promise lang editor with built-in PII usage validation.",
+    "description": "Promise lang editor.",
     "version": "0.0.1",
     "type": "module",
     "scripts": {

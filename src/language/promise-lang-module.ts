@@ -3,20 +3,23 @@ import { DeepPartial, type Module, inject } from 'langium';
 
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '../../gen/language/generated/module.js';
 
+import { type VerificationService, UncachedVerificationService } from './verify.js';
 import { PromiseLangValidator, registerValidationChecks } from './validators.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
+import { type TypeService, CachedTypeService } from './types.js';
 import { PromiseLangScopeProvider } from './scope-provider.js';
-import { CachedTypeService, TypeService } from './types.js';
+import { ConstEvaluator } from './eval.js';
 
 /**
  * Declaration of custom services - add your own service classes here.
  */
 export type PromiseLangAddedServices = {
-    utilities: {
-        TypeService: TypeService
-    },
+    VerificationService: VerificationService,
+    ConstEvaluator: ConstEvaluator,
+    TypeService: TypeService,
+
     validation: {
-        PromiseLangValidator: PromiseLangValidator
+        Validator: PromiseLangValidator,
     }
 };
 
@@ -32,14 +35,15 @@ export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
  * selected services, while the custom services must be fully specified.
  */
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
-    utilities: {
-        TypeService: services => new CachedTypeService(services)
-    },
+    VerificationService: services => new UncachedVerificationService(services),
+    ConstEvaluator: services => new ConstEvaluator(services),
+    TypeService: services => new CachedTypeService(services),
+
     validation: {
-        PromiseLangValidator: services => new PromiseLangValidator(services.utilities.TypeService)
+        Validator: services => new PromiseLangValidator(services),
     },
     references: {
-        ScopeProvider: services => new PromiseLangScopeProvider(services, services.utilities.TypeService)
+        ScopeProvider: services => new PromiseLangScopeProvider(services),
     }
 };
 

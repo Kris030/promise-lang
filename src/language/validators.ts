@@ -2,20 +2,26 @@ import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langiu
 
 import * as ast from '../../gen/language/generated/ast.js';
 
-import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, TypeService, typeToString } from './types.js';
+import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 import type { PromiseLangServices } from './promise-lang-module.js';
+import { BuiltinTypeNames } from './builtins.js';
 
 export function registerValidationChecks(services: PromiseLangServices) {
-    const validator = services.validation.PromiseLangValidator;
+    const validator = services.validation.Validator;
     const registry = services.validation.ValidationRegistry;
 
     const checks: ValidationChecks<ast.PromiseLangAstType> = {
         StructDeclaration: [
             validator.validateNoStructMemberLoops,
             validator.validateStructMemberNames,
+            validator.validateNoStructDuplication,
         ],
         StructLiteral: [
             validator.validateStructLiteralMembers,
+            validator.validateNoBuiltinStructLiteral,
+        ],
+        StructLiteralMember: [
+            validator.validateStructLiteralMemberTypes,
         ],
         Expression: [
             validator.validateExpressionTypes,
@@ -48,10 +54,24 @@ export function registerValidationChecks(services: PromiseLangServices) {
 
 export class PromiseLangValidator {
 
-    private readonly types: TypeService;
+    private readonly services: PromiseLangServices;
 
-    constructor(types: TypeService) {
-        this.types = types;
+    constructor(services: PromiseLangServices) {
+        this.services = services;
+    }
+
+    validateNoStructDuplication(s: ast.StructDeclaration, accept: ValidationAcceptor): void {
+        const module = AstUtils.getContainerOfType(s, ast.isModule);
+        if (!module)
+            return;
+
+        const hasDupl = AstUtils.streamAllContents(module)
+            .filter(ast.isStructDeclaration)
+            .find(d => d !== s && d.name === s.name);
+
+        if (hasDupl) {
+            accept('error', 'duplicate struct declaration', { node: s });
+        }
     }
 
     validateNoStructMemberLoops(initialStruct: ast.StructDeclaration, accept: ValidationAcceptor): void {
@@ -63,7 +83,7 @@ export class PromiseLangValidator {
             alreadyVisitedStructs.add(struct);
 
             for (const m of struct.members) {
-                let ty = this.types.getTySpecType(m.ty);
+                let ty = this.services.TypeService.getTySpecType(m.ty);
 
                 // resolve array members too, if not 0 sized
                 while (isArrayTy(ty)) {
@@ -98,7 +118,7 @@ export class PromiseLangValidator {
     }
 
     validateExpressionTypes(e: ast.Expression, accept: ValidationAcceptor) {
-        if (isErrorTy(this.types.getExpressionType(e)))
+        if (isErrorTy(this.services.TypeService.getExpressionType(e)))
             accept('error', 'expression has error type', { node: e });
     }
 
@@ -140,8 +160,8 @@ export class PromiseLangValidator {
     }
 
     validateAssignmentType(ass: ast.AssignmentStmt, accept: ValidationAcceptor): void {
-        const tyl = this.types.getExpressionType(ass.left);
-        const tyr = this.types.getExpressionType(ass.val);
+        const tyl = this.services.TypeService.getExpressionType(ass.left);
+        const tyr = this.services.TypeService.getExpressionType(ass.val);
 
         if (!typesCompatible(tyl, tyr)) {
             accept(
@@ -153,7 +173,7 @@ export class PromiseLangValidator {
     }
 
     validateFunctionHasReturn(func: ast.FunctionDefinition, accept: ValidationAcceptor): void {
-        if (typesCompatible(this.types.getTySpecType(func.returnTy), this.types.builtins.all.unit))
+        if (typesCompatible(this.services.TypeService.getTySpecType(func.returnTy), this.services.TypeService.builtins.all.unit))
             return;
 
         if (!AstUtils.streamAllContents(func).find(ast.isReturnStmt))
@@ -165,17 +185,17 @@ export class PromiseLangValidator {
         if (!func)
             return;
 
-        const retTy = ret.expr ? this.types.getExpressionType(ret.expr) : this.types.builtins.all.unit;
-        const funcRetTy = this.types.getTySpecType(func.returnTy);
+        const retTy = ret.expr ? this.services.TypeService.getExpressionType(ret.expr) : this.services.TypeService.builtins.all.unit;
+        const funcRetTy = this.services.TypeService.getTySpecType(func.returnTy);
 
         if (!typesCompatible(funcRetTy, retTy))
             accept('error', `function has return type ${typeToString(funcRetTy)}, not ${typeToString(retTy)}`, { node: ret });
     }
 
     validateNamedPromiseReturnType(np: ast.NamedPromiseDeclaration, accept: ValidationAcceptor) {
-        const ty = this.types.getExpressionType(np.expr);
+        const ty = this.services.TypeService.getExpressionType(np.expr);
 
-        if (!typesCompatible(this.types.builtins.all.bool, ty))
+        if (!typesCompatible(this.services.TypeService.builtins.all.bool, ty))
             accept('error', `promises have to be boolean predicates, but expression has has return type ${typeToString(ty)}`, { node: np.expr });
     }
 
@@ -185,15 +205,15 @@ export class PromiseLangValidator {
     }
 
     validateVariableDeclarationType(varDecl: ast.VariableDeclaration, accept: ValidationAcceptor): void {
-        const eTy = this.types.getExpressionType(varDecl.initial);
-        const vTy = this.types.getTySpecType(varDecl.ty);
+        const eTy = this.services.TypeService.getExpressionType(varDecl.initial);
+        const vTy = this.services.TypeService.getTySpecType(varDecl.ty);
 
         if (!typesCompatible(vTy, eTy))
             accept('error', `variable has type ${typeToString(vTy)} but is assigned ${typeToString(eTy)}`, { node: varDecl });
     }
 
     validateCallExpressionArgTypes(call: ast.CallExprSuffix, accept: ValidationAcceptor): void {
-        const ft = this.types.getExpressionType(call.$container.left);
+        const ft = this.services.TypeService.getExpressionType(call.$container.left);
         if (!isFunctionTy(ft)) {
             accept('error', 'calling non-function expression', { node: call.$container.$container! });
             return;
@@ -204,7 +224,7 @@ export class PromiseLangValidator {
 
         const c = Math.min(call.args.length, ft.params.length);
         for (let i = 0; i < c; i++) {
-            const cTy = this.types.getExpressionType(call.args[i]!);
+            const cTy = this.services.TypeService.getExpressionType(call.args[i]!);
             const fTy = ft.params[i]!;
 
             if (!typesCompatible(cTy, fTy)) {
@@ -217,8 +237,31 @@ export class PromiseLangValidator {
         }
     }
 
-    validateFunctionPromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor): void {
-        void accept;
-        void fn;
+    validateStructLiteralMemberTypes(mem: ast.StructLiteralMember, accept: ValidationAcceptor): void {
+        if (!mem.member.ref?.ty)
+            return;
+
+        const originalTy = this.services.TypeService.getTySpecType(mem.member.ref.ty);
+        const litMemTy = this.services.TypeService.getExpressionType(mem.value);
+
+        if (!typesCompatible(originalTy, litMemTy)) {
+            accept(
+                'error',
+                `struct literal member type (${typeToString(litMemTy)}) doesn't match expected (${typeToString(originalTy)})`,
+                { node: mem }
+            );
+        }
+    }
+
+    validateNoBuiltinStructLiteral(sl: ast.StructLiteral, accept: ValidationAcceptor) {
+        if (
+            sl.ty.ref?.name &&
+            sl.ty.ref.name in this.services.TypeService.builtins.all &&
+            (sl.ty.ref.name as BuiltinTypeNames) != 'unit'
+        ) {
+            accept('error', 'Builtins can\'t be created with struct literal expressions', { node: sl });
+        }
     }
 }
+
+// TODO: promote uN to uM where n < M

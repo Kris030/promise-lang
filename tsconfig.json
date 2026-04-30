@@ -6,7 +6,7 @@
         "declaration": true,
         "emitDeclarationOnly": true,
         "target": "ES2023",
-        "module": "Node16",
+        "module": "node20",
         "lib": [
             "DOM",
             "WebWorker"

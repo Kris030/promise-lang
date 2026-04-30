@@ -50,7 +50,7 @@ infix BinaryExpr on PostfixExpr returns BinaryExpr:
     > '==' | '!=' | '<' | '>' | '<=' | '>='
     > '&&'
     > '||'
-    > '..' | '..='
+    // > '..' | '..='
 ;
 
 PrimaryExpr returns Expression:
@@ -112,8 +112,19 @@ StructLiteral returns StructLiteral:
     '{' (members+=StructLiteralMember (',' members+=StructLiteralMember)* ','?)? '}'
 ;
 
+ArrayLitRepeat returns ArrayLitRepeat:
+    'repeat'
+    (toFill?='to' 'fill')?
+    repeatCount=Expression
+;
+
 ArrayLiteral returns ArrayLiteral:
-    '[' (elements+=Expression (',' elements+=Expression)* ','?)? ']'
+    '[' (
+        elements+=Expression 
+        (',' elements+=Expression)*
+
+        (',' | repeat=ArrayLitRepeat)? 
+    )? ']'
 ;
 
 PrefixUnaryExpr returns PrefixUnaryExpr:
@@ -122,11 +133,18 @@ PrefixUnaryExpr returns PrefixUnaryExpr:
 ;
 
 PromiseCheckExpr returns PromiseCheckExpr:
-    '#' var=ElementReferenceExpr ('?' promises+=[NamedPromiseDeclaration:ID])+
+    '#' var=ElementReferenceExpr ('?' promises+=PromiseAttachment)+
 ;
 
 ArraySizeExpression returns ArraySizeExpression:
-    'array_size' '(' expr=Expression ')'
+    'array_size' '(' (
+        (
+            (subject=Expression) | 
+            ('type' subject=TySpec )
+        )
+
+        ('::' memberRef=[StructMemberDeclaration:ID])?
+    ) ')'
 ;
 
 CastExpression returns CastExpression:

@@ -1,5 +1,3 @@
-// TODO: metamodel
-
 interface Element {
 }
 
@@ -43,12 +41,12 @@ interface TySpecStructRef extends Element {
 
 interface TySpec extends Element {
     ty: TySpecStructRef | ArrayType | FunctionType;
-    promises: TyAttachedPromise[];
+    promises: PromiseAttachment[];
 }
 
 interface ArrayType extends Element {
     elemTy: TySpec;
-    size: IntLiteral;
+    size: Expression;
 }
 
 interface FunctionType extends Element {
@@ -65,7 +63,7 @@ interface AnonymPromiseAttachment extends Element {
     expr: Expression;
 }
 
-interface TyAttachedPromise extends Element {
+interface PromiseAttachment extends Element {
     attachment: NamedPromiseAttachment | AnonymPromiseAttachment;
 }
 
@@ -99,7 +97,7 @@ interface AssignmentStmt extends Statement {
     val: Expression;
 }
 
-interface Literal extends Element {
+interface Literal extends Expression {
 }
 
 interface BooleanLiteral extends Literal {
@@ -117,8 +115,14 @@ interface CharLiteral extends Literal {
 interface IntLiteral extends Literal {
     val: string;
 }
+
+interface ArrayLitRepeat extends Element {
+    toFill: boolean;
+    repeatCount: Expression;
+}
 interface ArrayLiteral extends Literal {
     elements: Expression[];
+    repeat?: ArrayLitRepeat;
 }
 interface StructLiteral extends Literal {
     ty: @StructDeclaration;
@@ -140,7 +144,7 @@ interface PrefixUnaryExpr extends Expression {
 
 interface PromiseCheckExpr extends Expression {
     var: ElementReferenceExpr;
-    promises: @NamedPromiseDeclaration[];
+    promises: PromiseAttachment[];
 }
 
 type NamedElementDecl = ParameterDeclaration |
@@ -174,7 +178,7 @@ interface CallExprSuffix extends Element {
 
 interface BinaryExpr extends Expression {
     left: Expression;
-    operator: '>=' | '&&'  | '||' | '..' | '..=' |
+    operator: '>=' | '&&'  | '||' | // '..' | '..=' |
               '==' | '!=' | '<' | '>' | '<=' |
               '>>' | '<<' | '&' | '^' | '|' |
               '*' | '/' | '%' | '+' | '-';
@@ -185,6 +189,8 @@ interface CastExpression extends Expression {
     expr: Expression;
     to: TySpec;
 }
+
 interface ArraySizeExpression extends Expression {
-    expr: Expression;
+    subject: Expression | TySpec;
+    memberRef?: @StructMemberDeclaration;
 }

@@ -5,6 +5,7 @@ import { builtinsURI } from "./workspacemanager.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import * as ast from "../../gen/language/generated/ast.js";
 import { AstUtils, WorkspaceCache } from "langium";
+import { isConstIntegerValue } from "./eval.js";
 
 export type StructType = { _ty: 'struct'; ref: ast.StructDeclaration; };
 export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; };
@@ -24,13 +25,7 @@ export interface TypeService {
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 
-    get builtins(): NonNullable<UncachedTypeService['_builtins']>;
-
-}
-
-class UncachedTypeService implements TypeService {
-
-    private _builtins?: {
+    get builtins(): {
         readonly all: {
             readonly [K in BuiltinTypeNames]: PrimitiveType;
         };
@@ -45,8 +40,13 @@ class UncachedTypeService implements TypeService {
         readonly intigers: PrimitiveType[];
         readonly numerics: PrimitiveType[];
     };
+}
 
-    public get builtins(): NonNullable<typeof this._builtins> {
+class UncachedTypeService implements TypeService {
+
+    private _builtins?: typeof this.builtins | undefined;
+
+    public get builtins(): TypeService['builtins'] {
         return this._builtins ??= this.createBuiltins();
     }
 
@@ -198,9 +198,8 @@ class UncachedTypeService implements TypeService {
                 else
                     return { _ty: 'error' };
 
-
-            case '..':
-            case '..=': throw new Error('ranges not yet implemented');
+            // case '..':
+            // case '..=': throw new Error('ranges not yet implemented');
 
             case '^':
                 if (typesCompatible(lhsty, this.builtins.all.bool) && typesCompatible(rhsty, this.builtins.all.bool))
@@ -214,8 +213,6 @@ class UncachedTypeService implements TypeService {
                 const _exhaust: never = e.operator;
                 return _exhaust;
         }
-
-        // return { _ty: 'error' };
     }
 
     private getElementReferenceExprType(ref: ast.ElementReferenceExpr): Type {
@@ -253,10 +250,10 @@ class UncachedTypeService implements TypeService {
                 return { _ty: 'error' };
 
             return this.getTySpecType(mem.ty);
+        } else {
+            const exhaust: never = e.suffix;
+            return exhaust;
         }
-
-        // TODO: not possible...
-        return { _ty: 'error' };
     }
 
     private getPrefixUnaryExprType(e: ast.PrefixUnaryExpr): Type {
@@ -294,9 +291,20 @@ class UncachedTypeService implements TypeService {
 
         const vt = this.getTySpecType(e.var.element.ref.ty);
 
-        for (const p of e.promises)
-            if (!p.ref?.ty || !typesCompatible(this.getTySpecType(p.ref?.ty), vt))
-                return { _ty: 'error' };
+        for (const p of e.promises) {
+
+            if (ast.isNamedPromiseAttachment(p.attachment)) {
+                if (!(
+                    p.attachment.promise.ref?.ty &&
+                    typesCompatible(this.getTySpecType(p.attachment.promise.ref?.ty), vt)
+                ))
+                    return { _ty: 'error' };
+            } else if (!ast.isAnonymPromiseAttachment(p.attachment)) {
+                const exhaust: never = p.attachment;
+                return exhaust;
+            }
+
+        }
 
         return this.builtins.all.bool;
     }
@@ -306,7 +314,7 @@ class UncachedTypeService implements TypeService {
         if (namedPromiseDeclaration)
             return this.getTySpecType(namedPromiseDeclaration.ty);
 
-        const attachedPromise = AstUtils.getContainerOfType(e, ast.isTyAttachedPromise);
+        const attachedPromise = AstUtils.getContainerOfType(e, ast.isPromiseAttachment);
         if (!attachedPromise)
             return { _ty: 'error' };
 
@@ -334,16 +342,26 @@ class UncachedTypeService implements TypeService {
 
     private getLiteralType(e: ast.Literal): Type {
         if (ast.isArrayLiteral(e)) {
-            // TODO: ?
-            if (e.elements.length === 0)
-                return { _ty: 'array', elem: this.builtins.all.unit, size: 0 };
-
             const elemTy = this.getExpressionType(e.elements[0]!);
             if (e.elements.some(e => !typesCompatible(elemTy, this.getExpressionType(e))))
                 return { _ty: 'error' };
 
-            return { _ty: 'array', elem: elemTy, size: e.elements.length };
-        } else if (ast.isStructLiteral(e) && e.ty.ref) {
+            let size;
+            if (e.repeat) {
+                const c = this.services.ConstEvaluator.evaluateConstExpr(e.repeat.repeatCount);
+
+                if (!isConstIntegerValue(c))
+                    return { _ty: 'error' };
+
+                size = e.repeat.toFill ? c.val : e.elements.length - 1 + c.val;
+            } else
+                size = e.elements.length;
+
+            return { _ty: 'array', elem: elemTy, size };
+        } else if (ast.isStructLiteral(e)) {
+            if (!e.ty.ref)
+                return { _ty: 'error' };
+
             return { _ty: 'struct', ref: e.ty.ref };
         } else if (ast.isBooleanLiteral(e)) {
             return { _ty: 'struct', ref: (this.builtins.all.bool as StructType).ref };
@@ -354,7 +372,7 @@ class UncachedTypeService implements TypeService {
             return {
                 _ty: 'array',
                 elem: this.builtins.all.char,
-                size: parseStrLit(e).binary.byteLength
+                size: parseStrLit(e).binary.length
             };
         } else if (ast.isCharLiteral(e)) {
             return {
@@ -364,8 +382,9 @@ class UncachedTypeService implements TypeService {
         } else if (ast.isIntLiteral(e)) {
             const l = parseIntLit(e);
             return this.builtins.all[l.intType];
-        } else
-            return { _ty: 'error' };
+        }
+
+        return { _ty: 'error' };
     }
 
     public getTySpecType(spec: ast.TySpec): Type {
@@ -377,25 +396,26 @@ class UncachedTypeService implements TypeService {
                 _ty: 'struct',
                 ref: spec.ty.struct.ref,
             };
-        }
+        } else if (ast.isArrayType(spec.ty)) {
+            const size = this.services.ConstEvaluator.evaluateConstExpr(spec.ty.size);
+            if (!isConstIntegerValue(size))
+                return { _ty: 'error' };
 
-        if (ast.isArrayType(spec.ty)) {
             return {
                 _ty: 'array',
-                size: parseIntLit(spec.ty.size).num,
+                size: size.val,
                 elem: this.getTySpecType(spec.ty.elemTy),
             };
-        }
-
-        if (spec.ty) {
+        } else if (spec.ty) {
             return {
                 _ty: 'fn',
                 params: spec.ty.args.map(a => this.getTySpecType(a)),
                 ret: this.getTySpecType(spec.ty.ret),
             };
+        } else {
+            const exhaust: never = spec.ty;
+            return exhaust;
         }
-
-        return { _ty: 'error' };
     }
 
     private getFuncType(fn: ast.FunctionDefinition): Type {
@@ -428,7 +448,7 @@ export class CachedTypeService extends UncachedTypeService {
     }
 }
 
-// TODO: compatible
+// TODO: better naming (assignable)
 export const typesCompatible = (a: Type, b: Type): boolean => {
     if (isErrorTy(a) || isErrorTy(b))
         return false;
@@ -453,6 +473,11 @@ export const typesCompatible = (a: Type, b: Type): boolean => {
     if (isArrayTy(a))
         return a.size === (b as ArrayType).size && typesCompatible(a.elem, (b as ArrayType).elem);
 
+    if (!isErrorTy(a)) {
+        const exhaust: never = a;
+        return exhaust;
+    }
+
     return false;
 }
 
@@ -461,14 +486,11 @@ export const typeIn = (a: Type, ts: Type[]): boolean => ts.some(t => typesCompat
 export function typeToString(ty: Type): string {
     if (isStructTy(ty))
         return ty.ref.name;
-
-    if (isArrayTy(ty))
+    else if (isArrayTy(ty))
         return `[${typeToString(ty.elem)}; ${ty.size}]`;
-
-    if (isFunctionTy(ty))
+    else if (isFunctionTy(ty))
         return `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}`;
-
-    if (!isErrorTy(ty)) {
+    else if (!isErrorTy(ty)) {
         const exhaust: never = ty;
         return exhaust;
     }

@@ -50,7 +50,7 @@ const unescapeChar = (c: string) => {
 
 export const parseStrLit = (sl: ast.StringLiteral): {
     modifiers: string;
-    binary: Uint8Array<ArrayBuffer>;
+    binary: Uint32Array<ArrayBuffer>;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as a float literal
     const [_, modifier, value] = ast.PromiseLangTerminals.StringLiteralTerm.exec(sl.val)!;
@@ -66,12 +66,12 @@ export const parseStrLit = (sl: ast.StringLiteral): {
 
     return {
         modifiers: modifier ?? '',
-        binary: new TextEncoder().encode(str),
+        binary: new Uint32Array(new TextEncoder().encode(str)),
     };
 };
 
 export const parseCharLit = (cl: ast.CharLiteral): {
-    binary: Uint8Array<ArrayBuffer>;
+    binary: Uint32Array<ArrayBuffer>;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as a float literal
     const [_, value] = ast.PromiseLangTerminals.CharLiteralTerm.exec(cl.val)!;
@@ -82,7 +82,7 @@ export const parseCharLit = (cl: ast.CharLiteral): {
     const c = value[0] === '\\' ? unescapeChar(value[1]!) : value[0];
 
     return {
-        binary: new TextEncoder().encode(c),
+        binary: new Uint32Array(new TextEncoder().encode(c)),
     };
 };
 
