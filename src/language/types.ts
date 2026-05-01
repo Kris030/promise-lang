@@ -22,6 +22,7 @@ export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
 export type PrimitiveType = StructType & { ref: { name: BuiltinTypeNames; members: []; } };
 
 export interface TypeService {
+    getVariableType(v: ast.VariableDeclaration): Type;
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 
@@ -224,7 +225,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isParameterDeclaration(e)) {
             return this.getTySpecType(e.ty);
         } else if (ast.isVariableDeclaration(e)) {
-            return this.getTySpecType(e.ty);
+            return this.getVariableType(e);
         } else /* if (isFunctionDefinition(e)) */ {
             return this.getFuncType(e);
         }
@@ -285,11 +286,17 @@ class UncachedTypeService implements TypeService {
         }
     }
 
+    public getVariableType(v: ast.VariableDeclaration): Type {
+        return v.ty ? this.getTySpecType(v.ty) : this.getExpressionType(v.initial);
+    }
+
     private getPromiseCheckExprType(e: ast.PromiseCheckExpr): Type {
         if (!(ast.isVariableDeclaration(e.var.element.ref) || ast.isParameterDeclaration(e.var.element.ref)))
             return { _ty: 'error' };
 
-        const vt = this.getTySpecType(e.var.element.ref.ty);
+        const vt = ast.isVariableDeclaration(e.var.element.ref) ?
+            this.getVariableType(e.var.element.ref) :
+            this.getTySpecType(e.var.element.ref.ty);
 
         for (const p of e.promises) {
 
@@ -297,13 +304,13 @@ class UncachedTypeService implements TypeService {
                 if (!(
                     p.attachment.promise.ref?.ty &&
                     typesCompatible(this.getTySpecType(p.attachment.promise.ref?.ty), vt)
-                ))
+                )) {
                     return { _ty: 'error' };
+                }
             } else if (!ast.isAnonymPromiseAttachment(p.attachment)) {
                 const exhaust: never = p.attachment;
                 return exhaust;
             }
-
         }
 
         return this.builtins.all.bool;
@@ -335,13 +342,17 @@ class UncachedTypeService implements TypeService {
 
         const varDecl = AstUtils.getContainerOfType(e, ast.isVariableDeclaration);
         if (varDecl)
-            return this.getTySpecType(varDecl.ty);
+            return this.getVariableType(varDecl);
 
         return { _ty: 'error' };
     }
 
     private getLiteralType(e: ast.Literal): Type {
         if (ast.isArrayLiteral(e)) {
+            if (e.elements.length === 0) {
+                return { _ty: 'array', elem: this.builtins.all.unit, size: 0 };
+            }
+
             const elemTy = this.getExpressionType(e.elements[0]!);
             if (e.elements.some(e => !typesCompatible(elemTy, this.getExpressionType(e))))
                 return { _ty: 'error' };
@@ -470,8 +481,12 @@ export const typesCompatible = (a: Type, b: Type): boolean => {
         return typesCompatible(a.ret, (b as FunctionType).ret);
     }
 
-    if (isArrayTy(a))
-        return a.size === (b as ArrayType).size && typesCompatible(a.elem, (b as ArrayType).elem);
+    if (isArrayTy(a)) {
+        if (a.size !== (b as ArrayType).size)
+            return false;
+
+        return a.size === 0 || typesCompatible(a.elem, (b as ArrayType).elem);
+    }
 
     if (!isErrorTy(a)) {
         const exhaust: never = a;

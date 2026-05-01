@@ -39,6 +39,8 @@ fn input() -> u8 {
     return 0u8;
 }
 
+promise () -> u8 funcPromise() => true;
+
 fn main(argc: usize, argv: [char; 123]) -> unit {
     let foo: i32#positive1#between(1, 2)#{ $ > 10 } = 1;
 
@@ -50,12 +52,12 @@ fn main(argc: usize, argv: [char; 123]) -> unit {
     foo = 2;
     // saasasdsad = 2 & aa;
     // foo = a;
-    bar = baz.x > .0;
+    bar = !(baz.x > .0);
     foo = cast(bar, i32);
 
-    let arr: [u8; 3] = [ 1u8, cast("asd"[0], u8), cast(Vec2 { x: .0, y: .0, }.x, u8), ];
+    let arr = [ 1u8, cast("asd"[0], u8), cast(Vec2 { x: .0, y: .0, }.x, u8), ];
 
-    let str: [char; 5] = "12345";
+    let str = "12345";
 
     // positive1(foo) && positive2(foo)
     if (#foo?positive1?positive2) {
@@ -98,8 +100,8 @@ fn div(a: Vec2, b: f32#notEq(0)) -> Vec2 {
 // verification point: function call, operator, assignment
 // for loops: just in, in, out, never in
 fn asd() -> unit {
-    let v: Vec2 = Vec2 { x: 123.0, y: 321.0 };  // v_x: f32, v_y: f32
-    let a: f32 = cast(input(), f32);        // a: f32
+    let v = Vec2 { x: 123.0, y: 321.0 };  // v_x: f32, v_y: f32
+    let a = cast(input(), f32);        // a: f32
 
     if (#a?notEq(0)) {                      // a != 0
         v = div(v, a);                      // vp: !(a != 0)
@@ -114,6 +116,9 @@ fn asd() -> unit {
     let u: Vec2 = div(v, .1);               // vp: !(.1 != 0)
 }
 
+/**
+* asd
+*/
 struct Vec {
     buffer: [u8; 1024],
     count: usize,
@@ -121,26 +126,34 @@ struct Vec {
 
 fn f() -> unit {
     // TODO: no u8 {}
-    let t: [unit; array_size(type Vec::buffer)] = [unit {} repeat to fill array_size(type Vec::buffer)];
+    let t= [unit {} repeat to fill array_size(type Vec::buffer)];
 
-    let arr: Vec = Vec {
+    let arr = Vec {
         count: 0usize,
         buffer: [1u8, 0u8 repeat array_size(type Vec::buffer) - 1usize],
     };
 
-    let i: i32 = 0;
+    let i: i32 = +-~0;
 
     if (i % 2 == 0) {
-        let x: i32 = i;
-        let x: i32 = 1;
+        let x = i;
+        let x = 1;
     }
 
-    let v: usize = 1usize;
-    let v: char = 'a';
+    let v = 1usize;
+    let v = 'a';
 
-// TODO: shadowing
-    let x: usize = array_size(t);
-    let x: usize = array_size(type Vec::buffer);
+    // TODO: shadowing
 
-    let x: usize = array_size(arr::buffer);
+    let x = array_size(t);
+    let x = array_size(type Vec::buffer);
+
+    let x = array_size(arr::buffer);
+    //
+
+    let b = true;
+
+    fn valami() -> unit {
+        let a: Loop1 = Loop1 { b: Loop2 { a: Loop3 { a: [] } } };
+    }
 }

@@ -20,7 +20,7 @@ StructDeclaration returns StructDeclaration:
 ;
 
 VariableDeclaration returns VariableDeclaration:
-    'let' name=ID ':' ty=TySpec '=' initial=Expression ';'
+    'let' name=ID (':' ty=TySpec)? '=' initial=Expression ';'
 ;
 
 ParameterDeclaration returns ParameterDeclaration:

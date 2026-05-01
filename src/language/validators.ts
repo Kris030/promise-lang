@@ -205,6 +205,9 @@ export class PromiseLangValidator {
     }
 
     validateVariableDeclarationType(varDecl: ast.VariableDeclaration, accept: ValidationAcceptor): void {
+        if (!varDecl.ty)
+            return;
+
         const eTy = this.services.TypeService.getExpressionType(varDecl.initial);
         const vTy = this.services.TypeService.getTySpecType(varDecl.ty);
 

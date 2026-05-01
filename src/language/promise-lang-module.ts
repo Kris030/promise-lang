@@ -5,8 +5,11 @@ import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from '..
 
 import { type VerificationService, UncachedVerificationService } from './verify.js';
 import { PromiseLangValidator, registerValidationChecks } from './validators.js';
+import { PromiseLangSemanticTokenProvider } from './semantic-token-provider.js';
+import { PromiseLangInlayHintProvider } from './inlay-hint-provider.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
 import { type TypeService, CachedTypeService } from './types.js';
+import { PromiseLangHoverProvider } from './hover-provider.js';
 import { PromiseLangScopeProvider } from './scope-provider.js';
 import { ConstEvaluator } from './eval.js';
 
@@ -44,7 +47,13 @@ export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServic
     },
     references: {
         ScopeProvider: services => new PromiseLangScopeProvider(services),
-    }
+    },
+
+    lsp: {
+        SemanticTokenProvider: services => new PromiseLangSemanticTokenProvider(services),
+        InlayHintProvider: services => new PromiseLangInlayHintProvider(services),
+        HoverProvider: services => new PromiseLangHoverProvider(services),
+    },
 };
 
 export type PromiseLangSharedServices = LangiumSharedServices;

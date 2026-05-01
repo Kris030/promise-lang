@@ -18,7 +18,7 @@ interface NamedPromiseDeclaration extends Declaration {
     expr: Expression;
 }
 interface VariableDeclaration extends Declaration {
-    ty: TySpec;
+    ty?: TySpec;
     initial: Expression;
 }
 interface FunctionDefinition extends Declaration {
