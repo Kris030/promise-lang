@@ -25,7 +25,7 @@ export class PromiseLangHoverProvider extends AstNodeHoverProvider {
         }
 
         if (ast.isVariableDeclaration(node)) {
-            const t = typeToString(this.services.TypeService.getVariableType(node));
+            const t = typeToString(this.services.TypeService.getNamedElementDeclType(node));
             return `let ${node.name}: ${t}`;
         }
 

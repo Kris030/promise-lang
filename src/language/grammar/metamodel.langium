@@ -9,7 +9,7 @@ interface Module extends Element {
     declarations: Declaration[];
 }
 
-interface Declaration extends NamedElement {
+interface Declaration extends NamedElement, Statement {
 }
 
 interface NamedPromiseDeclaration extends Declaration {
@@ -151,7 +151,7 @@ type NamedElementDecl = ParameterDeclaration |
                         VariableDeclaration  |
                         FunctionDefinition;
 
-interface ElementReferenceExpr extends Element {
+interface ElementReferenceExpr extends Expression {
     element: @NamedElementDecl;
 }
 

@@ -1,4 +1,4 @@
-import { type BuiltinTypeNames, builtinTypeNames } from "./builtins.js";
+import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinSignedIntegerTypeNames, BuiltinSizeTypeNames, type BuiltinTypeNames, builtinTypeNames, BuiltinUnsignedIntegerTypeNames } from "./builtins.js";
 import { parseFloatLit, parseIntLit, parseStrLit } from "./utils.js";
 import { builtinsURI } from "./workspacemanager.js";
 
@@ -19,27 +19,32 @@ export const isStructTy = (ty: Type): ty is StructType => ty._ty === 'struct';
 export const isArrayTy = (ty: Type): ty is ArrayType => ty._ty === 'array';
 export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
 
-export type PrimitiveType = StructType & { ref: { name: BuiltinTypeNames; members: []; } };
+export type PrimitiveType<N extends BuiltinTypeNames = BuiltinTypeNames> =
+    StructType & { ref: { name: N; members: []; } };
 
 export interface TypeService {
-    getVariableType(v: ast.VariableDeclaration): Type;
+    isPrimitiveType(t: Type): t is PrimitiveType;
+    isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
+        t is PrimitiveType<P[number]>;
+
+    getNamedElementDeclType(v: ast.NamedElementDecl): Type;
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 
     get builtins(): {
         readonly all: {
-            readonly [K in BuiltinTypeNames]: PrimitiveType;
+            readonly [K in BuiltinTypeNames]: PrimitiveType<K>;
         };
 
-        readonly uN: PrimitiveType[];
-        readonly iN: PrimitiveType[];
+        readonly uN: PrimitiveType<BuiltinUnsignedIntegerTypeNames>[];
+        readonly iN: PrimitiveType<BuiltinSignedIntegerTypeNames>[];
 
-        readonly sizes: PrimitiveType[];
+        readonly sizes: PrimitiveType<BuiltinSizeTypeNames>[];
 
-        readonly floats: PrimitiveType[];
+        readonly floats: PrimitiveType<BuiltinFloatTypeNames>[];
 
-        readonly intigers: PrimitiveType[];
-        readonly numerics: PrimitiveType[];
+        readonly intigers: PrimitiveType<BuiltinIntegerTypeNames>[];
+        readonly numerics: PrimitiveType<BuiltinIntegerTypeNames | BuiltinFloatTypeNames>[];
     };
 }
 
@@ -70,7 +75,7 @@ class UncachedTypeService implements TypeService {
         const intigers = [...uN, ...iN, ...sizes];
 
         const floats = [all.f32, all.f64];
-        const numerics = [...intigers, ...floats, all.char];
+        const numerics = [...intigers, ...floats];
 
         return {
             all,
@@ -107,8 +112,20 @@ class UncachedTypeService implements TypeService {
         return { _ty: 'error' };
     }
 
-    private isPrimitiveType(t: Type): t is PrimitiveType {
-        return isStructTy(t) && builtinTypeNames.includes(t.ref.name as BuiltinTypeNames);
+    isPrimitiveType(t: Type): t is PrimitiveType;
+    isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
+        t is PrimitiveType<P[number]>;
+
+    isPrimitiveType(t: Type, ...primitives: BuiltinTypeNames[]): boolean {
+        // primitive at all
+        if (!(isStructTy(t) && Object.values(this.builtins.all).find(p => p.ref === t.ref)))
+            return false;
+
+        // no specific primitives provided
+        if (primitives.length === 0)
+            return true;
+
+        return primitives.includes((t as PrimitiveType).ref.name);
     }
 
     private canCast(a: Type, b: Type): boolean {
@@ -225,7 +242,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isParameterDeclaration(e)) {
             return this.getTySpecType(e.ty);
         } else if (ast.isVariableDeclaration(e)) {
-            return this.getVariableType(e);
+            return this.getNamedElementDeclType(e);
         } else /* if (isFunctionDefinition(e)) */ {
             return this.getFuncType(e);
         }
@@ -286,24 +303,28 @@ class UncachedTypeService implements TypeService {
         }
     }
 
-    public getVariableType(v: ast.VariableDeclaration): Type {
-        return v.ty ? this.getTySpecType(v.ty) : this.getExpressionType(v.initial);
+    public getNamedElementDeclType(v: ast.NamedElementDecl): Type {
+        if (ast.isVariableDeclaration(v))
+            return v.ty ? this.getTySpecType(v.ty) : this.getExpressionType(v.initial);
+
+        if (ast.isParameterDeclaration(v))
+            return this.getTySpecType(v.ty);
+
+        return this.getFuncType(v);
     }
 
     private getPromiseCheckExprType(e: ast.PromiseCheckExpr): Type {
-        if (!(ast.isVariableDeclaration(e.var.element.ref) || ast.isParameterDeclaration(e.var.element.ref)))
+        if (!e.var.element.ref)
             return { _ty: 'error' };
 
-        const vt = ast.isVariableDeclaration(e.var.element.ref) ?
-            this.getVariableType(e.var.element.ref) :
-            this.getTySpecType(e.var.element.ref.ty);
+        const t = this.getNamedElementDeclType(e.var.element.ref);
 
         for (const p of e.promises) {
 
             if (ast.isNamedPromiseAttachment(p.attachment)) {
                 if (!(
                     p.attachment.promise.ref?.ty &&
-                    typesCompatible(this.getTySpecType(p.attachment.promise.ref?.ty), vt)
+                    typesCompatible(this.getTySpecType(p.attachment.promise.ref?.ty), t)
                 )) {
                     return { _ty: 'error' };
                 }
@@ -327,7 +348,7 @@ class UncachedTypeService implements TypeService {
 
         if (ast.isNamedPromiseAttachment(attachedPromise.attachment)) {
             if (!attachedPromise.attachment?.promise.ref)
-            return { _ty: 'error' };
+                return { _ty: 'error' };
 
             return this.getTySpecType(attachedPromise.attachment.promise.ref.ty);
         }
@@ -336,13 +357,9 @@ class UncachedTypeService implements TypeService {
             // exhaust guard
             return attachedPromise.attachment;
 
-        const param = AstUtils.getContainerOfType(e, ast.isParameterDeclaration);
-        if (param)
-            return this.getTySpecType(param.ty);
-
-        const varDecl = AstUtils.getContainerOfType(e, ast.isVariableDeclaration);
-        if (varDecl)
-            return this.getVariableType(varDecl);
+        const paramOrVar = AstUtils.getContainerOfType(e, e => ast.isParameterDeclaration(e) || ast.isVariableDeclaration(e));
+        if (paramOrVar)
+            return this.getNamedElementDeclType(paramOrVar);
 
         return { _ty: 'error' };
     }

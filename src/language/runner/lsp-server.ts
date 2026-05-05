@@ -4,6 +4,6 @@ import { createConnection, ProposedFeatures } from 'vscode-languageserver/node.j
 import { createPromiseLangServices } from '../promise-lang-module.js';
 
 const connection = createConnection(ProposedFeatures.all);
-const { shared } = createPromiseLangServices({ connection, ...NodeFileSystem });
+const { PromiseLang: services } = createPromiseLangServices({ connection, ...NodeFileSystem });
 
-startLanguageServer(shared);
+startLanguageServer(services.shared);

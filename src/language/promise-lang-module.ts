@@ -23,7 +23,7 @@ export type PromiseLangAddedServices = {
 
     validation: {
         Validator: PromiseLangValidator,
-    }
+    },
 };
 
 /**
@@ -61,7 +61,7 @@ export type PromiseLangSharedServices = LangiumSharedServices;
 export const PromiseLangSharedModule: Module<PromiseLangSharedServices, DeepPartial<PromiseLangSharedServices>> = {
     workspace: {
         WorkspaceManager: services => new PromiseLangWorkspaceManager(services)
-    }
+    },
 }
 
 /**

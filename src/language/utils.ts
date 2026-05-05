@@ -86,8 +86,27 @@ export const parseCharLit = (cl: ast.CharLiteral): {
     };
 };
 
-export type StripStringPrefix<
+// TODO: size sizes
+export function getSizeTypeBits(): 8 | 16 | 32 | 64 | 128 {
+    return 64;
+}
+
+export type FloatRoundingMode =
+    'RNE' |
+    'RNA' |
+    'RTP' |
+    'RTN' |
+    'RTZ';
+
+// TODO: fp rounding modes...?
+export function getFloatRoundingMode(): FloatRoundingMode {
+    return 'RNE';
+}
+
+export type StripStringPrefixT<
     Prefix extends string,
     String extends string
 > =
     String extends `${Prefix}${infer R}` ? R : never;
+
+export type ParseIntT<T> = T extends `${infer N extends number}` ? N : never

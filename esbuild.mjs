@@ -7,10 +7,11 @@ const minify = process.argv.includes('--minify');
 const ctx = await esbuild.context({
     external: ['vscode'],
     entryPoints: [
-        'src/extension/main.ts', 
         'src/language/runner/lsp-server.ts', 
-        'src/cli/main.ts'
+        'src/extension/main.ts',
+        'src/cli/main.ts',
     ],
+
     outdir: 'dist',
     bundle: true,
     target: "ES2023",
@@ -18,10 +19,16 @@ const ctx = await esbuild.context({
     outExtension: {
         ".js": ".cjs"
     },
-    loader: { '.ts': 'ts' },
-    platform: 'node',
+
+    loader: {
+        '.ts': 'ts', // FIXME: wasm doesn't get copied
+        '.wasm': 'file',
+        '.css': 'css',
+    },
+
     sourcemap: !minify,
-    minify
+    platform: 'node',
+    minify,
 });
 
 if (watch) {

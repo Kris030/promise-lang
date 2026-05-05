@@ -78,6 +78,18 @@
                 "scopeName": "source.promise-lang",
                 "path": "syntaxes/promise-lang.tmLanguage.json"
             }
+        ],
+        "commands": [
+            {
+                "command": "promise-lang.get-verification-points",
+                "title": "Get verification points",
+                "category": "Promise Lang"
+            },
+            {
+                "command": "promise-lang.build-verifiable",
+                "title": "Build verifiable",
+                "category": "Promise Lang"
+            }
         ]
     },
     "main": "./dist/extension/main.cjs",

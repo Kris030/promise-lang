@@ -24,7 +24,7 @@ export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
             if (!position)
                 return;
 
-            const t = typeToString(this.services.TypeService.getVariableType(node));
+            const t = typeToString(this.services.TypeService.getNamedElementDeclType(node));
 
             acceptor({
                 position,

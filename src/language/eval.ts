@@ -1,8 +1,9 @@
 import { PromiseLangServices } from './promise-lang-module.js';
 import * as ast from '../../gen/language/generated/ast.js';
-import { isArrayTy, isStructTy, StructType, typeIn, typesCompatible } from './types.js';
-import { BuiltinIntegerTypeNames } from './builtins.js';
-import { parseCharLit, parseIntLit, parseStrLit } from './utils.js';
+
+import { builtinIntegerTypeNames, builtinSignedIntegerTypeNames, builtinSizeTypeNames, builtinUnsignedIntegerTypeNames } from './builtins.js';
+import { parseCharLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
+import { isArrayTy, isStructTy } from './types.js';
 
 export type ConstValue =
     ConstBooleanValue |
@@ -167,12 +168,23 @@ export class ConstEvaluator {
             const toT = this.services.TypeService.getTySpecType(e.to);
 
             if (isConstIntegerValue(exp)) {
-                if (typeIn(toT, this.services.TypeService.builtins.intigers)) {
-                    const bits = Number(((toT as StructType).ref.name as BuiltinIntegerTypeNames).substring(1));
-                    return integerC(exp.val & ((1 << bits) - 1));
+                if (this.services.TypeService.isPrimitiveType(toT, ...builtinUnsignedIntegerTypeNames, ...builtinSignedIntegerTypeNames)) {
+                    type Bits = ParseIntT<StripStringPrefixT<'u' | 'i', typeof toT.ref.name>>;
+
+                    const bits = Number(toT.ref.name.substring(1)) as Bits;
+                    if (bits < 32) {
+                        return integerC(exp.val & ((1 << bits) - 1));
+                    } else
+                        throw new Error('TODO: 31+ bits');
                 }
 
-                if (typesCompatible(toT, this.services.TypeService.builtins.all.char)) {
+                if (this.services.TypeService.isPrimitiveType(toT, ...builtinSizeTypeNames)) {
+                    throw new Error('TODO: 31+ bits');
+                    // const bits = getSizeTypeBits();
+                    // return integerC(exp.val & ((1 << bits) - 1));
+                }
+
+                if (this.services.TypeService.isPrimitiveType(toT, 'char')) {
                     const a = integerC(exp.val & 0xffffffff);
 
                     const buf = new Uint32Array<ArrayBuffer>(new ArrayBuffer(4));
@@ -183,7 +195,7 @@ export class ConstEvaluator {
 
                 return null;
             } else if (isConstBooleanValue(exp)) {
-                if (typeIn(toT, this.services.TypeService.builtins.intigers)) {
+                if (this.services.TypeService.isPrimitiveType(toT, ...builtinIntegerTypeNames)) {
                     return integerC(exp.val ? 1 : 0);
                 }
 
