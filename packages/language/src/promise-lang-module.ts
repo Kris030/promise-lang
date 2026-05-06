@@ -1,33 +1,53 @@
-import { type Module, inject } from 'langium';
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from './generated/module.js';
 import { PromiseLangValidator, registerValidationChecks } from './validator.js';
+import { PromiseLangSemanticTokenProvider } from './semantic-token-provider.js';
+import { PromiseLangInlayHintProvider } from './inlay-hint-provider.js';
+import { PromiseLangWorkspaceManager } from './workspacemanager.js';
+import { PromiseLangHoverProvider } from './hover-provider.js';
+import { PromiseLangScopeProvider } from './scope-provider.js';
+import { CachedTypeService, TypeService } from './types.js';
+import { DeepPartial, type Module, inject } from 'langium';
+import { ConstEvaluator } from './eval.js';
 
-/**
- * Declaration of custom services - add your own service classes here.
- */
 export type PromiseLangAddedServices = {
-    validation: {
-        PromiseLangValidator: PromiseLangValidator
-    }
-}
+    // VerificationService: VerificationService,
+    ConstEvaluator: ConstEvaluator,
+    TypeService: TypeService,
 
-/**
- * Union of Langium default services and your custom services - use this as constructor parameter
- * of custom service classes.
- */
-export type PromiseLangServices = LangiumServices & PromiseLangAddedServices
-
-/**
- * Dependency injection module that overrides Langium default services and contributes the
- * declared custom services. The Langium defaults can be partially specified to override only
- * selected services, while the custom services must be fully specified.
- */
-export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
     validation: {
-        PromiseLangValidator: services => new PromiseLangValidator(services),
-    }
+        Validator: PromiseLangValidator,
+    },
 };
+
+export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
+
+export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
+    // VerificationService: services => new UncachedVerificationService(services),
+    ConstEvaluator: services => new ConstEvaluator(services),
+    TypeService: services => new CachedTypeService(services),
+
+    validation: {
+        Validator: services => new PromiseLangValidator(services),
+    },
+    references: {
+        ScopeProvider: services => new PromiseLangScopeProvider(services),
+    },
+
+    lsp: {
+        SemanticTokenProvider: services => new PromiseLangSemanticTokenProvider(services),
+        InlayHintProvider: services => new PromiseLangInlayHintProvider(services),
+        HoverProvider: services => new PromiseLangHoverProvider(services),
+    },
+};
+
+export type PromiseLangSharedServices = LangiumSharedServices;
+
+export const PromiseLangSharedModule: Module<PromiseLangSharedServices, DeepPartial<PromiseLangSharedServices>> = {
+    workspace: {
+        WorkspaceManager: services => new PromiseLangWorkspaceManager(services)
+    },
+}
 
 /**
  * Create the full set of services required by Langium.
@@ -48,21 +68,27 @@ export function createPromiseLangServices(context: DefaultSharedModuleContext): 
     shared: LangiumSharedServices,
     PromiseLang: PromiseLangServices
 } {
-    const shared = inject(
+
+    const shared = inject( 
         createDefaultSharedModule(context),
-        PromiseLangGeneratedSharedModule
+        PromiseLangGeneratedSharedModule,
+        PromiseLangSharedModule,
     );
+
     const PromiseLang = inject(
         createDefaultModule({ shared }),
         PromiseLangGeneratedModule,
         PromiseLangModule
     );
+
     shared.ServiceRegistry.register(PromiseLang);
     registerValidationChecks(PromiseLang);
+
     if (!context.connection) {
         // We don't run inside a language server
         // Therefore, initialize the configuration provider instantly
         shared.workspace.ConfigurationProvider.initialized({});
     }
+
     return { shared, PromiseLang };
 }

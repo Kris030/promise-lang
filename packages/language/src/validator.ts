@@ -2,21 +2,23 @@ import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langiu
 import type { PromiseLangServices } from './promise-lang-module.js';
 import type { PromiseLangAstType } from './generated/ast.js';
 import * as ast from './generated/ast.js';
+import { BuiltinTypeNames } from './builtins.js';
+import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 
 /**
  * Register custom validation checks.
  */
 export function registerValidationChecks(services: PromiseLangServices) {
-    const validator = services.validation.PromiseLangValidator;
+    const validator = services.validation.Validator;
     const registry = services.validation.ValidationRegistry;
 
     const checks: ValidationChecks<PromiseLangAstType> = {
         StructDeclaration: [
-            // validator.validateNoStructMemberLoops,
-            // validator.validateStructMemberNames,
+            validator.validateNoStructMemberLoops,
+            validator.validateStructMemberNames,
             validator.validateNoStructDuplication,
         ],
-        /* StructLiteral: [
+        StructLiteral: [
             validator.validateStructLiteralMembers,
             validator.validateNoBuiltinStructLiteral,
         ],
@@ -44,7 +46,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
         ],
         CallExprSuffix: [
             validator.validateCallExpressionArgTypes,
-        ], */
+        ],
     };
 
     registry.register(checks, validator);
@@ -75,7 +77,7 @@ export class PromiseLangValidator {
             accept('error', 'duplicate struct declaration', { node: s });
         }
     }
-/* 
+
     validateNoStructMemberLoops(initialStruct: ast.StructDeclaration, accept: ValidationAcceptor): void {
         const alreadyVisitedStructs = new Set<ast.StructDeclaration>();
         const toBeProcessedStructs: ast.StructDeclaration[] = [initialStruct];
@@ -266,5 +268,5 @@ export class PromiseLangValidator {
         ) {
             accept('error', 'Builtins can\'t be created with struct literal expressions', { node: sl });
         }
-    } */
+    }
 }

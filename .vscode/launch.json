@@ -33,5 +33,11 @@
                 "${workspaceFolder}/node_modules/langium"
             ]
         }
+    ],
+    "compounds": [
+        {
+            "name": "Run extension + debug",
+            "configurations": [ "Run Extension", "Attach to Language Server" ]
+        }
     ]
 }

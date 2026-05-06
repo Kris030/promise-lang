@@ -34,7 +34,10 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<La
 
     // Options to control the language client
     const clientOptions: LanguageClientOptions = {
-        documentSelector: [{ scheme: '*', language: 'promise-lang' }]
+        documentSelector: [
+            { scheme: 'file', language: 'promise-lang' },
+            { scheme: 'builtin', language: 'promise-lang' },
+        ],
     };
 
     // Create the language client and start the client.

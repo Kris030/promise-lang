@@ -4,9 +4,7 @@
         {
             "id": "promise-lang",
             "grammar": "src/grammar/promise-lang.langium",
-            "fileExtensions": [
-                "{pl,promiselang}"
-            ],
+            "fileExtensions": [ ".promiselang", ".pl" ],
             "textMate": {
                 "out": "syntaxes/promise-lang.tmLanguage.json"
             }
