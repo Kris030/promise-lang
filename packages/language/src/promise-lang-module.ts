@@ -1,7 +1,7 @@
 import { type Module, inject } from 'langium';
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from './generated/module.js';
-import { PromiseLangValidator, registerValidationChecks } from './promise-lang-validator.js';
+import { PromiseLangValidator, registerValidationChecks } from './validator.js';
 
 /**
  * Declaration of custom services - add your own service classes here.
