@@ -4,6 +4,8 @@
 !.vscode/tasks.json
 node_modules/
 dist/
-web-dist/
-gen/
+out/
+**/src/generated
 syntaxes/
+*.tsbuildinfo
+*.vsix

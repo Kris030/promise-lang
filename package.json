@@ -1,99 +1,25 @@
 {
-    "name": "promise-lang-editor",
-    "description": "Promise lang editor.",
+    "name": "promise-lang-workspace",
+    "description": "Base workspace package",
     "version": "0.0.1",
     "type": "module",
+    "private": true,
     "scripts": {
-        "typecheck": "tsc",
-        "typecheck:watch": "tsc --watch",
-        "lint": "eslint",
-        "check": "npm run typecheck && npm run lint",
-        "langium": "langium generate",
-        "langium:watch": "langium generate --watch",
-        "langium:production": "langium generate --mode=production",
-        "compile": "node esbuild.mjs",
-        "compile:watch": "node esbuild.mjs --watch",
-        "compile:production": "node esbuild.mjs --minify",
-        "test": "echo \"Error: no test specified\" && exit 1",
-        "assemble": "npm run langium && npm run compile",
-        "assemble:production": "npm run langium:production && npm run compile:production",
-        "assemble:watch": "concurrently -k \"npm run langium:watch\" \"npm run compile:watch\"",
-        "build": "npm run langium && npm run check && npm run compile",
-        "build:production": "npm run langium:production && npm run check && npm run compile:production",
-        "watch:all": "concurrently -k \"npm run typecheck:watch\" \"npm run langium:watch\" \"npm run compile:watch\"",
-        "web:dev": "npm run langium && npm run check && vite",
-        "web:dev:debug": "npm run langium && npm run check && vite --debug --force",
-        "web:build": "npm run langium:production && npm run check && vite build",
-        "web:build:preview": "vite preview"
-    },
-    "dependencies": {
-        "chalk": "~5.6.2",
-        "commander": "~14.0.3",
-        "langium": "~4.2.1",
-        "langium-sprotty": "^4.2.0",
-        "monaco-languageclient": "~10.7.0",
-        "vite-string-plugin": "^2.0.1",
-        "vscode-languageserver": "~9.0.1",
-        "z3-solver": "^4.16.0"
+        "clean": "npm run clean --workspaces",
+        "watch": "tsc -b tsconfig.build.json --watch",
+        "build": "tsc -b tsconfig.build.json && npm run build --workspaces",
+        "build:clean": "npm run clean && npm run build",
+        "langium:generate": "npm run --workspace packages/language langium:generate",
+        "langium:watch": "npm run --workspace packages/language langium:watch"
     },
     "devDependencies": {
-        "@codingame/esbuild-import-meta-url-plugin": "~1.0.3",
-        "@eslint/js": "~10.0.1",
-        "@types/node": "~25.3.5",
-        "@types/vscode": "~1.109.0",
-        "concurrently": "~9.2.1",
-        "esbuild": "~0.27.3",
-        "eslint": "~10.0.3",
-        "globals": "~17.4.0",
-        "langium-cli": "~4.2.0",
-        "typescript": "~5.9.3",
-        "typescript-eslint": "~8.56.1",
-        "vite": "~7.3.1"
+        "@types/node": "~20.17.48",
+        "shx": "~0.4.0",
+        "typescript": "~5.8.3"
     },
-    "displayName": "promise-lang-editor",
-    "engines": {
-        "vscode": "^1.95.0",
-        "node": ">=20.0.0"
-    },
-    "categories": [
-        "Programming Languages"
-    ],
-    "contributes": {
-        "languages": [
-            {
-                "id": "promise-lang",
-                "aliases": [
-                    "Promise Lang",
-                    "promise-lang"
-                ],
-                "extensions": [
-                    ".promiselang"
-                ],
-                "configuration": "./language-configuration.json"
-            }
-        ],
-        "grammars": [
-            {
-                "language": "promise-lang",
-                "scopeName": "source.promise-lang",
-                "path": "syntaxes/promise-lang.tmLanguage.json"
-            }
-        ],
-        "commands": [
-            {
-                "command": "promise-lang.get-verification-points",
-                "title": "Get verification points",
-                "category": "Promise Lang"
-            },
-            {
-                "command": "promise-lang.build-verifiable",
-                "title": "Build verifiable",
-                "category": "Promise Lang"
-            }
-        ]
-    },
-    "main": "./dist/extension/main.cjs",
-    "activationEvents": [
-        "onFileSystem:builtin"
+    "workspaces": [
+        "packages/language",
+        "packages/cli",
+        "packages/extension"
     ]
 }

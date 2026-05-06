@@ -1,34 +1,22 @@
+// A launch configuration that launches the extension inside a new window
+// Use IntelliSense to learn about possible attributes.
+// Hover to view descriptions of existing attributes.
+// For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
 {
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Run Extension (without LSP debug)",
+            "name": "Run Extension",
             "type": "extensionHost",
             "request": "launch",
             "args": [
-                "--extensionDevelopmentPath=${workspaceFolder}"
+                "--extensionDevelopmentPath=${workspaceFolder}/packages/extension"
             ],
             "sourceMaps": true,
             "outFiles": [
-                "${workspaceFolder}/dist/**/*.cjs"
-            ],
-            "preLaunchTask": "Build"
-        },
-        {
-            "name": "Run Extension (LSP debug)",
-            "type": "extensionHost",
-            "request": "launch",
-            "args": [
-                "--extensionDevelopmentPath=${workspaceFolder}"
-            ],
-            "env": {
-                "DEBUG_BREAK": "true"
-            },
-            "sourceMaps": true,
-            "outFiles": [
-                "${workspaceFolder}/dist/**/*.cjs"
-            ],
-            "preLaunchTask": "Build"
+                "${workspaceFolder}/packages/language/out/**/*.js",
+                "${workspaceFolder}/packages/extension/out/**/*.js"
+            ]
         },
         {
             "name": "Attach to Language Server",
@@ -40,33 +28,16 @@
             ],
             "sourceMaps": true,
             "outFiles": [
-                "${workspaceFolder}/dist/**/*.cjs",
+                "${workspaceFolder}/packages/language/out/**/*.js",
+                "${workspaceFolder}/packages/extension/out/**/*.js",
                 "${workspaceFolder}/node_modules/langium"
-            ],
-            "timeout": 120000,
-            "restart": true
-        },
-        {
-            "type": "chrome",
-            "request": "launch",
-            "name": "Attach to Browser",
-            "url": "http://localhost:5173",
-            "webRoot": "${workspaceFolder}"
-        },
-        {
-            "name": "Launch CLI",
-            "program": "${workspaceFolder}/dist/cli/main.cjs",
-            "args": [ "printAST", "example/test.promiselang" ],
-            "cwd": "${workspaceFolder}",
-            "request": "launch",
-            "skipFiles": [ "<node_internals>/**" ],
-            "type": "node"
+            ]
         }
     ],
     "compounds": [
         {
-            "name": "Run Extension (LSP debug) + Attach to Language Server",
-            "configurations": [ "Run Extension (LSP debug)", "Attach to Language Server" ]
+            "name": "Run extension + debug",
+            "configurations": [ "Run Extension", "Attach to Language Server" ]
         }
     ]
 }

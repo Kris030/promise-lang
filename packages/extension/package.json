@@ -1,0 +1,67 @@
+{
+    "name": "vscode-promise-lang",
+    "description": "The extension specific package",
+    "version": "0.0.1",
+    "displayName": "promise-lang",
+    "type": "module",
+    "engines": {
+        "vscode": "^1.67.0"
+    },
+    "categories": [
+        "Programming Languages"
+    ],
+    "contributes": {
+        "languages": [
+            {
+                "id": "promise-lang",
+                "aliases": [ "Promise Lang", "promise-lang" ],
+                "extensions": [ ".pl", ".promiselang" ],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "promise-lang",
+                "scopeName": "source.promise-lang",
+                "path": "syntaxes/promise-lang.tmLanguage.json"
+            }
+        ],
+        "commands": [
+            {
+                "command": "promise-lang.get-verification-points",
+                "title": "Get verification points",
+                "category": "Promise Lang"
+            },
+            {
+                "command": "promise-lang.build-verifiable",
+                "title": "Build verifiable",
+                "category": "Promise Lang"
+            }
+        ]
+    },
+    "activationEvents": [
+        "onLanguage:promise-lang"
+    ],
+    "main": "./out/extension/main.cjs",
+    "scripts": {
+        "clean": "shx rm -fr *.tsbuildinfo out syntaxes",
+        "vscode:prepublish": "npm run build",
+        "build:prepare": "shx mkdir -p ./syntaxes/ && shx cp -f ../language/syntaxes/promise-lang.tmLanguage.json ./syntaxes/promise-lang.tmLanguage.json",
+        "build": "npm run build:prepare && tsc -b tsconfig.json && node esbuild.mjs",
+        "build:clean": "npm run clean && npm run build",
+        "watch": "npm run build:prepare && concurrently -n tsc,esbuild -c blue,yellow \"tsc -b tsconfig.json --watch\" \"node esbuild.mjs --watch\""
+    },
+    "dependencies": {
+        "promise-lang-language": "0.0.1",
+        "vscode-languageclient": "~9.0.1",
+        "vscode-languageserver": "~9.0.1"
+    },
+    "devDependencies": {
+        "@types/vscode": "~1.67.0",
+        "concurrently": "~8.2.1",
+        "esbuild": "~0.25.5"
+    },
+    "vsce": {
+        "dependencies": false
+    }
+}

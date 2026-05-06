@@ -1,0 +1,285 @@
+import { PromiseLangServices } from "./promise-lang-module.js";
+import { getFloatRoundingMode, getSizeTypeBits } from "./utils.js";
+import { builtinIntegerTypeNames } from "./builtins.js";
+import { AstUtils, CstUtils } from "langium";
+import * as ast from './generated/ast.js';
+
+export type Verifiable = string;
+
+// TODO: more?
+export type VerificationPoint = {
+    point: ast.CallExprSuffix | ast.CastExpression | ast.BinaryExpr | ast.ReturnStmt,
+    verifiable: Verifiable,
+};
+
+export interface VerificationService {
+    getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[];
+    buildVerifiable(fn: ast.FunctionDefinition, upTo: ast.Element): Verifiable;
+}
+
+export class UncachedVerificationService {
+
+    // private ctx: Z3Context<'promise-lang'> = null!;
+
+    private readonly services: PromiseLangServices;
+
+    constructor(services: PromiseLangServices) {
+        this.services = services;
+
+        // z3init().then(({ Context, Z3: _ }) => {
+        //     this.ctx = Context('promise-lang');
+        // });
+    }
+
+    public getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
+        return AstUtils.streamAllContents(fn)
+            .filter(n => // TODO: optimize
+                AstUtils.getContainerOfType(n, ast.isFunctionDefinition) === fn &&
+                (ast.isCallExprSuffix(n) || ast.isCastExpression(n) || ast.isBinaryExpr(n) || ast.isReturnStmt(n))
+            ).flatMap((e): VerificationPoint[] => {
+                if (ast.isCallExprSuffix(e))
+                    return [{ verifiable: null!, point: e }];
+
+                if (ast.isCastExpression(e))
+                    return [{ verifiable: null!, point: e }];
+
+                if (ast.isBinaryExpr(e)) {
+                    // + - overflow?
+                    const ops = ['%', '/'] as (typeof e.operator)[];
+
+                    if (ops.includes(e.operator))
+                        return [{ verifiable: null!, point: e }];
+                } else if (ast.isReturnStmt(e)) {
+                    return [{ verifiable: null!, point: e }];
+                }
+
+                return [];
+            }).toArray();
+    }
+
+    createDeclares(variables: Set<string>, el: ast.NamedElementDecl /* , prefix = '' */): string[] {
+        const t = this.services.TypeService.getNamedElementDeclType(el);
+
+        // TODO: not just builtins
+        if (!this.services.TypeService.isPrimitiveType(t))
+            return [];
+
+        let name = el.name; //`${prefix}${el.name}`;
+        while (variables.has(name)) {
+            name += "'";
+        }
+
+        variables.add(name);
+
+        let v: string;
+        switch (t.ref.name) {
+            case 'unit': return []; // TODO: unit?
+
+            case 'bool': v = `(declare-const ${name} Bool)`; break;
+            case 'char': v = `(declare-const ${name} Unicode)`; break;
+
+            case 'f32': v = `(declare-const ${name} Float32)`; break;
+            case 'f64': v = `(declare-const ${name} Float64)`; break;
+
+            case 'u8': v = `(declare-const ${name} (_ BitVec 8))`; break;
+            case 'u16': v = `(declare-const ${name} (_ BitVec 16))`; break;
+            case 'u32': v = `(declare-const ${name} (_ BitVec 32))`; break;
+            case 'u64': v = `(declare-const ${name} (_ BitVec 64))`; break;
+            case 'u128': v = `(declare-const ${name} (_ BitVec 128))`; break;
+
+            case 'i8': v = `(declare-const ${name} (_ BitVec 8))`; break;
+            case 'i16': v = `(declare-const ${name} (_ BitVec 16))`; break;
+            case 'i32': v = `(declare-const ${name} (_ BitVec 32))`; break;
+            case 'i64': v = `(declare-const ${name} (_ BitVec 64))`; break;
+            case 'i128': v = `(declare-const ${name} (_ BitVec 128))`; break;
+
+            case 'usize': v = `(declare-const ${name} (_ BitVec ${getSizeTypeBits()}))`; break;
+            case 'isize': v = `(declare-const ${name} (_ BitVec ${getSizeTypeBits()}))`; break;
+
+            default:
+                const exhaust: never = t.ref.name;
+                return exhaust;
+        }
+
+        return [v];
+    }
+
+    public buildVerifiable(fn: ast.FunctionDefinition, upTo: ast.Element): Verifiable {
+        let asserts: {
+            usedVars: Set<ast.NamedElementDecl>,
+            assert: string,
+        }[] = [];
+
+        const variables = new Set<string>();
+
+        const range = {
+            start: fn.$cstNode?.range.start!,
+            end: upTo.$cstNode?.range.start!,
+        };
+
+        for (const param of fn.parameters) {
+            asserts.push({
+                usedVars: new Set(), // technically doesn't 'use' the variables
+                assert: this.createDeclares(variables, param).join('\n'),
+            });
+        }
+
+        const inner = (e: ast.Statement | ast.Expression) => {
+            if (!CstUtils.inRange(range, e.$cstNode!.range))
+                return;
+
+            if (ast.isBlockStmt(e)) {
+                for (const s of e.stmts)
+                    inner(s);
+
+                return;
+            }
+
+            if (ast.isAssignmentStmt(e)) {
+
+                inner(e.left);
+                inner(e.val);
+
+                // TODO: simple expr...
+
+                // [var / param] = ...;
+                if (ast.isElementReferenceExpr(e.left) && e.left.element.ref) {
+                    const r = e.left.element.ref;
+                    asserts = asserts.filter(a => !a.usedVars.has(r));
+                }
+
+                return;
+            }
+
+            if (ast.isVariableDeclaration(e)) {
+                inner(e.initial);
+
+                asserts.push({
+                    usedVars: new Set(), // technically doesn't 'use' the variables
+                    assert: this.createDeclares(variables, e).join('\n'),
+                });
+                return;
+            }
+
+            if (ast.isIfStmt(e)) {
+                // if (ast.isPromiseCheckExpr(e.condition) && e.condition.var.element.ref) {
+                // asserts.set(e.condition.var.element.ref, `${asserts.get(e.condition.var.element.ref) ?? ''}`);
+                // }
+
+                return;
+            }
+        };
+
+        inner(fn.stmts);
+
+        // const solver = new this.ctx.Solver();
+        // void solver;
+
+        return Array.from(asserts.values()).map(a => a.assert).join('\n');
+    }
+
+    public exprToSmtLib(expr: ast.Expression): string | null {
+        if (ast.isPrefixUnaryExpr(expr)) {
+            const innerT = this.services.TypeService.getExpressionType(expr);
+            const inner = this.exprToSmtLib(expr.expr);
+
+            if (!inner)
+                return null;
+
+            switch (expr.op) {
+                case '~': return `(bvnot ${inner})`;
+                case '!': return `(not ${inner})`;
+
+                case '+': return inner;
+
+                case '-':
+                    if (this.services.TypeService.isPrimitiveType(innerT, 'f32', 'f64')) {
+                        return `(fp.neg ${getFloatRoundingMode()} ${inner})`;
+                    } else if (this.services.TypeService.isPrimitiveType(innerT, ...builtinIntegerTypeNames)) {
+                        return `(bvneg ${inner})`;
+                    } else
+                        return null;
+
+                default:
+                    const exhaust: never = expr.op;
+                    return exhaust;
+            }
+        }
+
+        if (ast.isBinaryExpr(expr)) {
+            const l = this.exprToSmtLib(expr.left);
+            const r = this.exprToSmtLib(expr.right);
+
+            const t = this.services.TypeService.getExpressionType(expr);
+
+            if (l || !r)
+                return null;
+
+            switch (expr.operator) {
+                case '+':
+                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                        return `(fp.add ${getFloatRoundingMode()} ${l} ${r})`;
+                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                        return `(bvadd ${l} ${r})`;
+                    } else
+                        return null;
+
+                case '-':
+                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                        return `(fp.sub ${getFloatRoundingMode()} ${l} ${r})`;
+                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                        return `(bvsub ${l} ${r})`;
+                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                        return `(bvsub ${l} ${r})`;
+                    } else
+                        return null;
+
+                case '*':
+                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                        return `(fp.mul ${getFloatRoundingMode()} ${l} ${r})`;
+                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                        return `(bvsub ${l} ${r})`;
+                    } else
+                        return null;
+
+                case '/':
+                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                        return `(fp.div ${getFloatRoundingMode()} ${l} ${r})`;
+                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                        return `(bvsub ${l} ${r})`;
+                    } else
+                        return null;
+
+                case '!=': return `(not (= ${l} ${r}))`;
+                case '==': return `(= ${l} ${r})`;
+
+                case '&&': return `(and ${l} ${r})`;
+                case '||': return `(or ${l} ${r})`;
+
+                // TODO: int (signed / unsigned) / float / char
+                case '<': return `(< ${l} ${r})`;
+                case '>': return `(> ${l} ${r})`;
+                case '<=': return `(<= ${l} ${r})`;
+                case '>=': return `(>= ${l} ${r})`;
+
+                case '^': return `(^ ${l} ${r})`;
+                case '%': return `(% ${l} ${r})`;
+
+                case '|': return `(bvor ${l} ${r})`;
+                case '&': return `(bvnot ${l} ${r})`;
+
+                // signed / unsigned
+                case '<<': return `(bvshift ${l} ${r})`;
+                case '>>': return `(bvshift ${l} ${r})`;
+
+                default:
+                    const exhaust: never = expr.operator;
+                    return exhaust;
+            }
+        }
+
+        return null;
+    }
+}
+
+// TODO: z3 as job with timeout
