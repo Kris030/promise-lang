@@ -3,7 +3,7 @@
     "languages": [
         {
             "id": "promise-lang",
-            "grammar": "src/promise-lang.langium",
+            "grammar": "src/grammar/promise-lang.langium",
             "fileExtensions": [
                 "{pl,promiselang}"
             ],
