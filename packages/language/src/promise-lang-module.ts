@@ -25,7 +25,7 @@ export type PromiseLangServices = LangiumServices & PromiseLangAddedServices
  */
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
     validation: {
-        PromiseLangValidator: () => new PromiseLangValidator()
+        PromiseLangValidator: services => new PromiseLangValidator(services),
     }
 };
 

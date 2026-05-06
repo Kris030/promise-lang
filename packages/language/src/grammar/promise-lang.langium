@@ -1,18 +1,17 @@
 grammar PromiseLang
 
-entry Module:
-    (persons+=Person | greetings+=Greeting)*;
+import "./metamodel"
 
-Person:
-    'person' name=ID;
+import "./declarations"
+import "./expressions"
+import "./statements"
+import "./promises"
+import "./types"
 
-Greeting:
-    'Hello' person=[Person:ID] '!';
+entry Module returns Module:
+    (declarations+=Declaration)*
+;
 
 hidden terminal WS: /\s+/;
-terminal ID: /[_a-zA-Z][\w_]*/;
-terminal INT returns number: /[0-9]+/;
-terminal STRING: /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/;
-
 hidden terminal ML_COMMENT: /\/\*[\s\S]*?\*\//;
 hidden terminal SL_COMMENT: /\/\/[^\n\r]*/;
