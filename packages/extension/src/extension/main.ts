@@ -1,12 +1,19 @@
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node.js';
-import type * as vscode from 'vscode';
-import * as path from 'node:path';
+import { PromiseLangLibraryFileSystemProvider } from './builtins-provider.js';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node.js';
+import getVerificationPointsCommand from './commands/get-verification-points.js';
+import buildVerifiableCommand from './commands/build-verifiable.js';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
 
 let client: LanguageClient;
 
 // This function is called when the extension is activated.
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+    vscode.commands.registerCommand('promise-lang.get-verification-points', getVerificationPointsCommand);
+    vscode.commands.registerCommand('promise-lang.build-verifiable', buildVerifiableCommand);
+    PromiseLangLibraryFileSystemProvider.register(context);
+
     client = await startLanguageClient(context);
 }
 

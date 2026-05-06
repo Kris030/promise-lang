@@ -1,7 +1,7 @@
 import { AstNode, DefaultScopeProvider, EMPTY_SCOPE, ReferenceInfo, Scope } from "langium";
 import { PromiseLangServices } from "./promise-lang-module.js";
-import * as ast from './generated/ast.js';
 import { isArrayTy, isStructTy } from "./types.js";
+import * as ast from './generated/ast.js';
 
 export class PromiseLangScopeProvider extends DefaultScopeProvider {
 

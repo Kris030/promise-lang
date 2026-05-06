@@ -8,10 +8,11 @@ import { PromiseLangHoverProvider } from './hover-provider.js';
 import { PromiseLangScopeProvider } from './scope-provider.js';
 import { CachedTypeService, TypeService } from './types.js';
 import { DeepPartial, type Module, inject } from 'langium';
+import { UncachedVerificationService, VerificationService } from './verify.js';
 import { ConstEvaluator } from './eval.js';
 
 export type PromiseLangAddedServices = {
-    // VerificationService: VerificationService,
+    VerificationService: VerificationService,
     ConstEvaluator: ConstEvaluator,
     TypeService: TypeService,
 
@@ -23,7 +24,7 @@ export type PromiseLangAddedServices = {
 export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
 
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
-    // VerificationService: services => new UncachedVerificationService(services),
+    VerificationService: services => new UncachedVerificationService(services),
     ConstEvaluator: services => new ConstEvaluator(services),
     TypeService: services => new CachedTypeService(services),
 
