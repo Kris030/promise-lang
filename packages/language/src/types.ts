@@ -43,7 +43,27 @@ export interface TypeService {
         readonly floats: PrimitiveType<BuiltinFloatTypeNames>[];
 
         readonly intigers: PrimitiveType<BuiltinIntegerTypeNames>[];
-        readonly numerics: PrimitiveType<BuiltinIntegerTypeNames | BuiltinFloatTypeNames>[];
+        readonly numerics: PrimitiveType<BuiltinNumericTypeNames>[];
+
+        readonly castMatrix: {
+            unit: [];
+            bool: PrimitiveType<BuiltinNumericTypeNames>[];
+            char: PrimitiveType<BuiltinNumericTypeNames>[];
+            u8: PrimitiveType<BuiltinNumericTypeNames>[];
+            u16: PrimitiveType<BuiltinNumericTypeNames>[];
+            u32: PrimitiveType<BuiltinNumericTypeNames>[];
+            u64: PrimitiveType<BuiltinNumericTypeNames>[];
+            u128: PrimitiveType<BuiltinNumericTypeNames>[];
+            i8: PrimitiveType<BuiltinNumericTypeNames>[];
+            i16: PrimitiveType<BuiltinNumericTypeNames>[];
+            i32: PrimitiveType<BuiltinNumericTypeNames>[];
+            i64: PrimitiveType<BuiltinNumericTypeNames>[];
+            i128: PrimitiveType<BuiltinNumericTypeNames>[];
+            usize: PrimitiveType<BuiltinNumericTypeNames>[];
+            isize: PrimitiveType<BuiltinNumericTypeNames>[];
+            f32: (PrimitiveType<BuiltinIntegerTypeNames> | PrimitiveType<BuiltinFloatTypeNames>)[];
+            f64: (PrimitiveType<BuiltinIntegerTypeNames> | PrimitiveType<BuiltinFloatTypeNames>)[];
+        };
     };
 }
 
@@ -88,6 +108,26 @@ class UncachedTypeService implements TypeService {
             intigers,
 
             numerics,
+
+            castMatrix: {
+                unit: [],
+                bool: intigers,
+                char: intigers,
+                u8: numerics,
+                u16: numerics,
+                u32: numerics,
+                u64: numerics,
+                u128: numerics,
+                i8: numerics,
+                i16: numerics,
+                i32: numerics,
+                i64: numerics,
+                i128: numerics,
+                usize: numerics,
+                isize: numerics,
+                f32: [...intigers, ...floats],
+                f64: [...intigers, ...floats],
+            },
         };
     }
 
@@ -134,27 +174,7 @@ class UncachedTypeService implements TypeService {
         if (typesCompatible(a, b))
             return true;
 
-        const castMatrix: { readonly [K in keyof typeof this.builtins.all]: PrimitiveType[]; } = {
-            unit: [],
-            bool: this.builtins.intigers,
-            char: this.builtins.intigers,
-            u8: this.builtins.numerics,
-            u16: this.builtins.numerics,
-            u32: this.builtins.numerics,
-            u64: this.builtins.numerics,
-            u128: this.builtins.numerics,
-            i8: this.builtins.numerics,
-            i16: this.builtins.numerics,
-            i32: this.builtins.numerics,
-            i64: this.builtins.numerics,
-            i128: this.builtins.numerics,
-            usize: this.builtins.numerics,
-            isize: this.builtins.numerics,
-            f32: [...this.builtins.intigers, ...this.builtins.floats],
-            f64: [...this.builtins.intigers, ...this.builtins.floats],
-        }
-
-        return typeIn(b, castMatrix[a.ref.name]);
+        return a.ref.name === 'unit' ? false : typeIn(b, this.builtins.castMatrix[a.ref.name] as Type[]);
     }
 
     private getCastExpressionType(cast: ast.CastExpression): Type {
