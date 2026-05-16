@@ -43,7 +43,16 @@ export default async function buildVerifiableCommand() {
         return;
     }
 
-    const v = services.VerificationService.buildVerifiable(fn, cst.astNode);
+    const vpr = { start: fn.$cstNode!.range.start, end: cst.range.start };
+    const vp = services.VerificationService.getVerificationPoints(fn)
+        .filter(vp => CstUtils.inRange(vp.point.node.$cstNode!.range, vpr)).at(-1);
+
+    if (!vp) {
+        vscode.window.showInformationMessage('No verification points');
+        return;
+    }
+
+    const v = services.VerificationService.buildVerifiable(fn, vp);
     const html = `<html><body><pre><code>${v}</pre></code></body></html>`;
 
     const wv = vscode.window.createWebviewPanel('', `[${fn.name}] Verifiable`, vscode.ViewColumn.Beside);

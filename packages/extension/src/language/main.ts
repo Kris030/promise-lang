@@ -6,8 +6,13 @@ import { createPromiseLangServices } from 'promise-lang-language';
 // Create a connection to the client
 const connection = createConnection(ProposedFeatures.all);
 
+connection.onRequest('toggle-inlay-verification-points', () => {
+    const ip = services.lsp.InlayHintProvider;
+    ip.showVerificationPoints = !ip.showVerificationPoints;
+});
+
 // Inject the shared services and language-specific services
-const { shared } = createPromiseLangServices({ connection, ...NodeFileSystem });
+const { PromiseLang: services } = createPromiseLangServices({ connection, ...NodeFileSystem });
 
 // Start the language server with the shared services
-startLanguageServer(shared);
+startLanguageServer(services.shared);

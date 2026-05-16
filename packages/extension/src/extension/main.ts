@@ -8,20 +8,24 @@ import * as vscode from 'vscode';
 
 let client: LanguageClient;
 
-// This function is called when the extension is activated.
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+    vscode.commands.registerCommand('promise-lang.toggle-inlay-verification-points', () => {
+        client.sendRequest('toggle-inlay-verification-points');
+    });
+
     vscode.commands.registerCommand('promise-lang.get-verification-points', getVerificationPointsCommand);
     vscode.commands.registerCommand('promise-lang.build-verifiable', buildVerifiableCommand);
+
     PromiseLangLibraryFileSystemProvider.register(context);
 
     client = await startLanguageClient(context);
 }
 
-// This function is called when the extension is deactivated.
 export function deactivate(): Thenable<void> | undefined {
     if (client) {
         return client.stop();
     }
+
     return undefined;
 }
 

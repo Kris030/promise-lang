@@ -1,8 +1,8 @@
+import { getVerificationPointPreLabeler, getVerificationPointPostLabeler } from "../../../../language/src/utils.js";
 import { builtinsURI } from "../../../../language/src/workspacemanager.js";
 import { builtinSource } from "../../../../language/src/builtins.js";
 import { createPromiseLangServices } from "promise-lang-language";
 import * as ast from "../../../../language/out/generated/ast.js";
-import { Verifiable } from "../../../../language/src/verify.js";
 import { NodeFileSystem } from 'langium/node';
 import { AstUtils, CstUtils } from 'langium';
 import  * as vscode from 'vscode';
@@ -49,26 +49,20 @@ export default async function getVerificationPointsCommand() {
 
     const inserts = vps.flatMap(vp =>
         [
-            [true, vp.point.$cstNode?.offset! - fnOffset, vp.verifiable],
-            [false, vp.point.$cstNode?.end! - fnOffset],
+            [vp, true, vp.point.node.$cstNode?.offset! - fnOffset],
+            [vp, false, vp.point.node.$cstNode?.end! - fnOffset],
         ] as const
-    ).sort(([, a], [, b]) => a - b);
-
-    // const randomColor = (s: string) => s.replace('000000', Math.trunc(Math.random() * 0xffffff).toString(16));
-
-    let aC = 0;
-    const a = (v: Verifiable) => `&lt;${aC++} v='${v}'&gt;`;
-    const b = () => `&lt;/${--aC}&gt;`;
+    ).sort(([, , a], [, , b]) => a - b);
 
     const fnTxt = fn.$cstNode?.text!;
 
     // ...[first vp start]
-    let txt = fnTxt.substring(0, inserts[0]![1]);
+    let txt = fnTxt.substring(0, inserts[0]![2]);
 
     for (let i = 0; i < inserts.length; i++) {
-        const [isStart, pos, vp] = inserts[i]!;
-        const c = isStart ? a(vp) : b();
-        const d = fnTxt.substring(pos, inserts[i + 1]?.[1]);
+        const [vp, isStart, pos] = inserts[i]!;
+        const c = isStart ? getVerificationPointPreLabeler(vp, true) : getVerificationPointPostLabeler(vp, true);
+        const d = fnTxt.substring(pos, inserts[i + 1]?.[2]);
 
         txt += `${c}${d}`;
     }

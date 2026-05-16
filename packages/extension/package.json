@@ -28,8 +28,13 @@
         ],
         "commands": [
             {
+                "command": "promise-lang.toggle-inlay-verification-points",
+                "title": "Toggle inlay verification points",
+                "category": "Promise Lang"
+            },
+            {
                 "command": "promise-lang.get-verification-points",
-                "title": "Get verification points",
+                "title": "Get verification points (text)",
                 "category": "Promise Lang"
             },
             {
