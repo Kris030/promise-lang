@@ -371,15 +371,14 @@ class UncachedTypeService implements TypeService {
             return this.getTySpecType(attachedPromise.attachment.promise.ref.ty);
         }
 
-        if (!ast.isAnonymPromiseAttachment(attachedPromise.attachment))
-            // exhaust guard
-            return attachedPromise.attachment;
+        // if (!ast.isAnonymPromiseAttachment(attachedPromise.attachment)) {
+        //     const exhaust: never = attachedPromise.attachment;
+        //     void exhaust;
+        // }
 
-        const paramOrVar = AstUtils.getContainerOfType(e, e => ast.isParameterDeclaration(e) || ast.isVariableDeclaration(e));
-        if (paramOrVar)
-            return this.getNamedElementDeclType(paramOrVar);
-
-        return { _ty: 'error' };
+        return ast.isPromiseCheckExpr(attachedPromise.$container) ?
+            this.getExpressionType(attachedPromise.$container.var) :
+            this.getTySpecType(attachedPromise.$container);
     }
 
     private getLiteralType(e: ast.Literal): Type {
