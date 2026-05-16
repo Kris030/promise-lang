@@ -1,4 +1,5 @@
-import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames } from './builtins.js';
+import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames } from './builtins.js';
+import { type VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
 import { TextEncoder } from 'node:util';
 
@@ -88,9 +89,7 @@ export const parseCharLit = (cl: ast.CharLiteral): {
 };
 
 // TODO: size sizes
-export function getSizeTypeBits(): 8 | 16 | 32 | 64 | 128 {
-    return 64;
-}
+export const getSizeTypeBits = (): 8 | 16 | 32 | 64 | 128 => 64;
 
 export type FloatRoundingMode =
     'RNE' |
@@ -100,14 +99,25 @@ export type FloatRoundingMode =
     'RTZ';
 
 // TODO: fp rounding modes...?
-export function getFloatRoundingMode(): FloatRoundingMode {
-    return 'RNE';
-}
+export const getFloatRoundingMode = (): FloatRoundingMode => 'RNE';
 
-export type StripStringPrefixT<
-    Prefix extends string,
-    String extends string
-> =
-    String extends `${Prefix}${infer R}` ? R : never;
+export type StripStringPrefixT<Pre extends string, Str extends string> =
+    Str extends `${Pre}${infer R}` ? R : never;
 
 export type ParseIntT<T> = T extends `${infer N extends number}` ? N : never
+
+export const getVerificationPointPreLabeler = (v: VerificationPoint, escaped: boolean): string => {
+    const lt = escaped ? '&lt;' : '<';
+    const gt = escaped ? '&gt;' : '>';
+
+    return `${lt}p#${v.promises.map(p => p.$cstNode?.text).join('#')}${gt}`;
+};
+
+export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: boolean): string => {
+    const lt = escaped ? '&lt;' : '<';
+    const gt = escaped ? '&gt;' : '>';
+
+    return `${lt}/p${gt}`;
+};
+
+export const zero = <T extends BuiltinNumericTypeNames>(numT: T): `0${T}` => `0${numT}`;
