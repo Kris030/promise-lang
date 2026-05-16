@@ -311,10 +311,14 @@ export class UncachedVerificationService implements VerificationService {
         return Array.from(asserts.values()).map(a => a.assert).join('\n');
     }
 
-    public exprToSmtLib(expr: ast.Expression): string | null {
+    public exprToSmtLib(
+        variables: Map<ast.ReferableDecl, string>,
+        expr: ast.Expression,
+        promiseSubject?: string,
+    ): string | null {
         if (ast.isPrefixUnaryExpr(expr)) {
             const innerT = this.services.TypeService.getExpressionType(expr);
-            const inner = this.exprToSmtLib(expr.expr);
+            const inner = this.exprToSmtLib(variables, expr.expr);
 
             if (!inner)
                 return null;
@@ -340,8 +344,8 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isBinaryExpr(expr)) {
-            const l = this.exprToSmtLib(expr.left);
-            const r = this.exprToSmtLib(expr.right);
+            const l = this.exprToSmtLib(variables, expr.left);
+            const r = this.exprToSmtLib(variables, expr.right);
 
             const t = this.services.TypeService.getExpressionType(expr);
 
@@ -409,6 +413,14 @@ export class UncachedVerificationService implements VerificationService {
                     const exhaust: never = expr.operator;
                     return exhaust;
             }
+        }
+
+        if (ast.isPromiseSubjectReference(expr) && promiseSubject) {
+            return promiseSubject;
+        }
+
+        if (ast.isElementReferenceExpr(expr) && expr.element.ref) {
+            return variables.get(expr.element.ref) ?? null;
         }
 
         return null;
