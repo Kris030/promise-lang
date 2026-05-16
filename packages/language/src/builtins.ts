@@ -49,3 +49,9 @@ const builtinTypes = builtinTypeNames.map(t => `struct ${t};`).join('\n');
 export const builtinSource = `
 ${builtinTypes}
 `;
+
+export type BuiltinNumericTypeNames = typeof builtinNumericTypeNames[number];
+export const builtinNumericTypeNames = [
+    ...builtinIntegerTypeNames,
+    ...builtinFloatTypeNames,
+] as const;
