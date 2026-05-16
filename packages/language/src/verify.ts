@@ -190,70 +190,21 @@ export class UncachedVerificationService implements VerificationService {
             .toArray();
     }
 
-    createDeclares(variables: Set<string>, el: ast.NamedElementDecl /* , prefix = '' */): string[] {
-        const t = this.services.TypeService.getNamedElementDeclType(el);
-
-        // TODO: not just builtins
-        if (!this.services.TypeService.isPrimitiveType(t))
-            return [];
-
-        let name = el.name; //`${prefix}${el.name}`;
-        while (variables.has(name)) {
-            name += "'";
-        }
-
-        variables.add(name);
-
-        let v: string;
-        switch (t.ref.name) {
-            case 'unit': return []; // TODO: unit?
-
-            case 'bool': v = `(declare-const ${name} Bool)`; break;
-            case 'char': v = `(declare-const ${name} Unicode)`; break;
-
-            case 'f32': v = `(declare-const ${name} Float32)`; break;
-            case 'f64': v = `(declare-const ${name} Float64)`; break;
-
-            case 'u8': v = `(declare-const ${name} (_ BitVec 8))`; break;
-            case 'u16': v = `(declare-const ${name} (_ BitVec 16))`; break;
-            case 'u32': v = `(declare-const ${name} (_ BitVec 32))`; break;
-            case 'u64': v = `(declare-const ${name} (_ BitVec 64))`; break;
-            case 'u128': v = `(declare-const ${name} (_ BitVec 128))`; break;
-
-            case 'i8': v = `(declare-const ${name} (_ BitVec 8))`; break;
-            case 'i16': v = `(declare-const ${name} (_ BitVec 16))`; break;
-            case 'i32': v = `(declare-const ${name} (_ BitVec 32))`; break;
-            case 'i64': v = `(declare-const ${name} (_ BitVec 64))`; break;
-            case 'i128': v = `(declare-const ${name} (_ BitVec 128))`; break;
-
-            case 'usize': v = `(declare-const ${name} (_ BitVec ${getSizeTypeBits()}))`; break;
-            case 'isize': v = `(declare-const ${name} (_ BitVec ${getSizeTypeBits()}))`; break;
-
-            default:
-                const exhaust: never = t.ref.name;
-                return exhaust;
-        }
-
-        return [v];
-    }
-
-    public buildVerifiable(fn: ast.FunctionDefinition, upTo: ast.Element): Verifiable {
-        let asserts: {
-            usedVars: Set<ast.NamedElementDecl>,
+    public buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable {
+        /* let asserts: Map<ast.ReferableDecl, {
+            usedVars: Set<ast.ReferableDecl>
             assert: string,
-        }[] = [];
-
-        const variables = new Set<string>();
+        }[]> = new Map();
 
         const range = {
             start: fn.$cstNode?.range.start!,
-            end: upTo.$cstNode?.range.start!,
+            end: upTo.point.node.$cstNode?.range.start!,
         };
 
         for (const param of fn.parameters) {
-            asserts.push({
-                usedVars: new Set(), // technically doesn't 'use' the variables
-                assert: this.createDeclares(variables, param).join('\n'),
+            asserts.set(param, {
+                usedVars: new Set(),
+                assert: this.createDeclare(param),
             });
         }
 
@@ -289,18 +240,33 @@ export class UncachedVerificationService implements VerificationService {
 
                 asserts.push({
                     usedVars: new Set(), // technically doesn't 'use' the variables
-                    assert: this.createDeclares(variables, e).join('\n'),
+                    assert: this.createDeclare(variables, e),
                 });
                 return;
             }
 
             if (ast.isIfStmt(e)) {
-                // if (ast.isPromiseCheckExpr(e.condition) && e.condition.var.element.ref) {
-                // asserts.set(e.condition.var.element.ref, `${asserts.get(e.condition.var.element.ref) ?? ''}`);
-                // }
+                if (ast.isPromiseCheckExpr(e.condition) && e.condition.var.element.ref) {
+                    const usedVars = new Set([e.condition.var.element.ref]);
+                    asserts.get({
+                        usedVars,
+                        assert: `(assert }`,
+                    });
+                }
 
                 return;
             }
+        };
+
+        const a = (a: ast.ReferableDecl) => {
+            const r = asserts.get(a);
+            if (r)
+                return r;
+
+            const n = [];
+            asserts.set(a, n);
+
+            return n
         };
 
         inner(fn.stmts);
@@ -308,7 +274,9 @@ export class UncachedVerificationService implements VerificationService {
         // const solver = new this.ctx.Solver();
         // void solver;
 
-        return Array.from(asserts.values()).map(a => a.assert).join('\n');
+        return Array.from(asserts.values()).map(a => a.assert).join('\n'); */
+
+        return '';
     }
 
     public exprToSmtLib(
@@ -428,3 +396,43 @@ export class UncachedVerificationService implements VerificationService {
 }
 
 // TODO: z3 as job with timeout
+
+function declarePrimitiveVarDecl(name: string, t: PrimitiveType): string {
+
+    let v;
+    switch (t.ref.name) {
+        case 'unit': return ''; // TODO: unit?
+
+        case 'bool': v = 'Bool'; break;
+        case 'char': v = 'Unicode'; break;
+
+        case 'f32': v = 'Float32'; break;
+        case 'f64': v = 'Float64'; break;
+
+        case 'u8':
+        case 'i8': v = '(_ BitVec 8)'; break;
+
+        case 'u16':
+        case 'i16': v = '(_ BitVec 16)'; break;
+
+        case 'u32':
+        case 'i32': v = '(_ BitVec 32)'; break;
+
+        case 'u64':
+        case 'i64': v = '(_ BitVec 64)'; break;
+
+        case 'u128':
+        case 'i128': v = '(_ BitVec 128)'; break;
+
+        case 'usize': v = `(_ BitVec ${getSizeTypeBits()})`; break;
+        case 'isize': v = `(_ BitVec ${getSizeTypeBits()})`; break;
+
+        default:
+            const exhaust: never = t.ref.name;
+            return exhaust;
+    }
+
+    v = `(declare-const ${name} ${v})`;
+
+    return v;
+}
