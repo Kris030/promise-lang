@@ -55,30 +55,139 @@ export class UncachedVerificationService implements VerificationService {
         // });
     }
 
+    executeVerifiable(ver: Verifiable): VerificationResult {
+        return null!;
+    }
+
     public getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
-        return AstUtils.streamAllContents(fn)
-            .filter(n => // TODO: optimize
-                AstUtils.getContainerOfType(n, ast.isFunctionDefinition) === fn &&
-                (ast.isCallExprSuffix(n) || ast.isCastExpression(n) || ast.isBinaryExpr(n) || ast.isReturnStmt(n))
-            ).flatMap((e): VerificationPoint[] => {
-                if (ast.isCallExprSuffix(e))
-                    return [{ verifiable: null!, point: e }];
+        const getVer = (e: AstNode): VerificationPoint[] => {
 
-                if (ast.isCastExpression(e))
-                    return [{ verifiable: null!, point: e }];
+            if (ast.isCallExprSuffix(e)) {
+                const t = this.services.TypeService.getExpressionType(e.$container.left);
+                const vps: VerificationPoint[] = [];
 
-                if (ast.isBinaryExpr(e)) {
-                    // + - overflow?
-                    const ops = ['%', '/'] as (typeof e.operator)[];
+                if (!isFunctionTy(t))
+                    return vps;
 
-                    if (ops.includes(e.operator))
-                        return [{ verifiable: null!, point: e }];
-                } else if (ast.isReturnStmt(e)) {
-                    return [{ verifiable: null!, point: e }];
+                for (let i = 0; i < e.args.length; i++) {
+                    const param = t.params[i];
+                    if (isErrorTy(param) || !param.promises)
+                        continue;
+
+                    vps.push({ point: { t: 'param', node: e.args[i] }, promises: param.promises, });
                 }
 
-                return [];
-            }).toArray();
+                return vps;
+            }
+
+            if (ast.isIndexExprSuffix(e)) {
+                const t = this.services.TypeService.getExpressionType(e.$container.left);
+
+                if (!isArrayTy(t))
+                    return [];
+
+                const p = this.services.parser.LangiumParser.parse<ast.PromiseAttachment>(
+                    `{ $ < ${t.size}usize }`,
+                    { rule: 'AnonymPromiseAttachment' },
+                ).value;
+
+                return [{
+                    point: { t: 'index', node: e.idx, },
+                    promises: [p],
+                }];
+            }
+
+            /* if (ast.isCastExpression(e)) {
+                let promises: ast.PromiseAttachment[];
+
+                const tFrom = this.services.TypeService.getExpressionType(e.expr);
+                const tTo = this.services.TypeService.getTySpecType(e.to);
+
+                switch (this.services.TypeService.builtins.castMatrix[]) {
+                    case value:
+
+                        break;
+
+                    default:
+                        break;
+                }
+                return [{ point: { t: 'cast', node: e.expr }, promises, }];
+            } */
+
+            if (ast.isBinaryExpr(e)) {
+                // TODO: overflow?
+                const rt = this.services.TypeService.getExpressionType(e.right);
+
+                if (this.services.TypeService.isPrimitiveType(rt, ...builtinNumericTypeNames) && ['%', '/'].includes(e.operator)) {
+                    /* const p: ast.PromiseAttachment = {
+                        $type: 'PromiseAttachment',
+                        $container: null!,
+                        attachment: {
+                            $type: "AnonymPromiseAttachment",
+                            $container: null!,
+
+                            expr: {
+                                $type: 'BinaryExpr',
+                                left: { $type: 'PromiseSubjectReference', },
+                                operator: '!=',
+                                right: {
+                                    $type: this.services.TypeService.isPrimitiveType(rt, ...builtinIntegerTypeNames) ?
+                                        'IntLiteral' : 'FloatLiteral',
+                                    val: zero(rt.ref.name),
+                                },
+                            } as ast.BinaryExpr,
+                        } as ast.AnonymPromiseAttachment,
+                    }; */
+
+                    const p = this.services.parser.LangiumParser.parse<ast.PromiseAttachment>(
+                        `{ $ != ${zero(rt.ref.name)} }`,
+                        { rule: 'AnonymPromiseAttachment' },
+                    ).value;
+
+                    return [{
+                        point: { t: 'binary', node: e.right, },
+                        promises: [p],
+                    }];
+                }
+
+            }
+
+            if (ast.isReturnStmt(e) && e.expr && fn.returnTy.promises.length !== 0) {
+                return [{
+                    point: { t: 'return', node: e.expr, },
+                    promises: fn.returnTy.promises,
+                }];
+            }
+
+            if (ast.isVariableDeclaration(e)) {
+                const t = this.services.TypeService.getReferableDeclType(e);
+
+                if (!isErrorTy(t) && t.promises) {
+                    return [{
+                        point: { t: 'assign', node: e.initial, },
+                        promises: t.promises,
+                    }];
+                }
+            }
+
+            if (ast.isAssignmentStmt(e)) {
+                const t = this.services.TypeService.getExpressionType(e.left);
+
+                if (!isErrorTy(t) && t.promises) {
+                    return [{
+                        point: { t: 'assign', node: e.val, },
+                        promises: t.promises,
+                    }];
+                }
+            }
+
+            return [];
+        };
+
+        // TODO: optimize
+        return AstUtils.streamAllContents(fn)
+            .filter(n => AstUtils.getContainerOfType(n, ast.isFunctionDefinition) === fn).flatMap(getVer)
+            .toArray();
     }
 
     createDeclares(variables: Set<string>, el: ast.NamedElementDecl /* , prefix = '' */): string[] {
