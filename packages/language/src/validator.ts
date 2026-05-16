@@ -16,7 +16,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
         StructDeclaration: [
             validator.validateNoStructMemberLoops,
             validator.validateStructMemberNames,
-            validator.validateNoStructDuplication,
+            validator.validateNoDeclDuplication,
         ],
         StructLiteral: [
             validator.validateStructLiteralMembers,
@@ -33,6 +33,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
         ],
         FunctionDefinition: [
             validator.validateFunctionHasReturn,
+            validator.validateNoDeclDuplication,
         ],
         ReturnStmt: [
             validator.validateReturnType,
@@ -43,6 +44,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
         ],
         NamedPromiseDeclaration: [
             validator.validateNamedPromiseReturnType,
+            validator.validateNoDeclDuplication,
         ],
         CallExprSuffix: [
             validator.validateCallExpressionArgTypes,
@@ -64,17 +66,23 @@ export class PromiseLangValidator {
         void this.services;
     }
 
-    validateNoStructDuplication(s: ast.StructDeclaration, accept: ValidationAcceptor): void {
-        const module = AstUtils.getContainerOfType(s, ast.isModule);
+    validateNoDeclDuplication(
+        d: ast.StructDeclaration | ast.FunctionDefinition | ast.NamedPromiseDeclaration,
+        accept: ValidationAcceptor
+    ): void {
+        const module = AstUtils.getContainerOfType(d, ast.isModule);
+
+    // if (!d.$document)
         if (!module)
             return;
 
-        const hasDupl = AstUtils.streamAllContents(module)
-            .filter(ast.isStructDeclaration)
-            .find(d => d !== s && d.name === s.name);
+        const dupl = AstUtils.streamAllContents(module) //d.$document.parseResult.value)
+            .filter(n => n.$type === d.$type)
+            .find(n => n !== d && (n as typeof d).name === d.name);
 
-        if (hasDupl) {
-            accept('error', 'duplicate struct declaration', { node: s });
+        if (dupl) {
+            const ty = d.$type === 'StructDeclaration' ? 'struct' : (d.$type === 'FunctionDefinition' ? 'function' : 'promise');
+            accept('error', `duplicate ${ty} declaration`, { node: d });
         }
     }
 
@@ -122,8 +130,9 @@ export class PromiseLangValidator {
     }
 
     validateExpressionTypes(e: ast.Expression, accept: ValidationAcceptor) {
-        if (isErrorTy(this.services.TypeService.getExpressionType(e)))
+        if (isErrorTy(this.services.TypeService.getExpressionType(e))) {
             accept('error', 'expression has error type', { node: e });
+        }
     }
 
     validateStructLiteralMembers(lit: ast.StructLiteral, accept: ValidationAcceptor): void {
