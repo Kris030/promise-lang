@@ -1,23 +1,47 @@
+import { builtinIntegerTypeNames, builtinNumericTypeNames } from "./builtins.js";
+import { isArrayTy, isErrorTy, isFunctionTy, PrimitiveType } from "./types.js";
+import { getFloatRoundingMode, getSizeTypeBits, zero } from "./utils.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
-import { getFloatRoundingMode, getSizeTypeBits } from "./utils.js";
-import { builtinIntegerTypeNames } from "./builtins.js";
-import { AstUtils, CstUtils } from "langium";
+import { AstNode, AstUtils } from "langium";
 import * as ast from './generated/ast.js';
 
 export type Verifiable = string;
 
 // TODO: more?
 export type VerificationPoint = {
-    point: ast.CallExprSuffix | ast.CastExpression | ast.BinaryExpr | ast.ReturnStmt,
-    verifiable: Verifiable,
+    point: (
+        { t: 'binary', node: ast.BinaryExpr['left'] | ast.BinaryExpr['right'] } |
+        { t: 'assign', node: NonNullable<ast.AssignmentStmt['val']> } |
+        { t: 'return', node: NonNullable<ast.ReturnStmt['expr']> } |
+        { t: 'param', node: ast.CallExprSuffix['args'][number] } |
+        { t: 'index', node: ast.IndexExprSuffix['idx'] }
+        // { t: 'cast', node: ast.CastExpression['expr'] }
+    ),
+
+    promises: ast.PromiseAttachment[],
+};
+
+export type VerificationResult = {
+    success: boolean,
+
+    reason: string,
+
+    counterExampleTrace: {
+        reason: string,
+        // TODO: examples
+    }[],
 };
 
 export interface VerificationService {
     getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[];
-    buildVerifiable(fn: ast.FunctionDefinition, upTo: ast.Element): Verifiable;
+
+    // TODO: up to verification point
+    buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable;
+
+    executeVerifiable(ver: Verifiable): VerificationResult;
 }
 
-export class UncachedVerificationService {
+export class UncachedVerificationService implements VerificationService {
 
     // private ctx: Z3Context<'promise-lang'> = null!;
 
