@@ -1,4 +1,4 @@
-import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinSignedIntegerTypeNames, BuiltinSizeTypeNames, builtinTypeNames, BuiltinTypeNames, BuiltinUnsignedIntegerTypeNames } from "./builtins.js";
+import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames, BuiltinSignedIntegerTypeNames, BuiltinSizeTypeNames, builtinTypeNames, BuiltinTypeNames, BuiltinUnsignedIntegerTypeNames } from "./builtins.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import * as ast from './generated/ast.js';
 import { AstUtils, WorkspaceCache } from "langium";
@@ -11,7 +11,7 @@ export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; };
 export type ArrayType = { _ty: 'array'; elem: Type; size: number; };
 export type ErrorType = { _ty: 'error'; };
 
-export type Type = ErrorType | StructType | ArrayType | FunctionType;
+export type Type = ErrorType | ((StructType | ArrayType | FunctionType) & { promises?: ast.PromiseAttachment[], });
 
 export const isFunctionTy = (ty: Type): ty is FunctionType => ty._ty === 'fn';
 export const isStructTy = (ty: Type): ty is StructType => ty._ty === 'struct';
@@ -319,7 +319,6 @@ class UncachedTypeService implements TypeService {
         const t = this.getReferableDeclType(e.var.element.ref);
 
         for (const p of e.promises) {
-
             if (ast.isNamedPromiseAttachment(p.attachment)) {
                 if (!(
                     p.attachment.promise.ref?.ty &&
@@ -415,13 +414,16 @@ class UncachedTypeService implements TypeService {
     }
 
     public getTySpecType(spec: ast.TySpec): Type {
+        const promises = spec.promises.length === 0 ? undefined : spec.promises;
+
         if (ast.isTySpecStructRef(spec.ty)) {
             if (!spec.ty.struct.ref)
                 return { _ty: 'error' };
 
             return {
                 _ty: 'struct',
-                ref: spec.ty.struct.ref,
+                ref: spec.ty.struct.ref, 
+                promises,
             };
         } else if (ast.isArrayType(spec.ty)) {
             const size = this.services.ConstEvaluator.evaluateConstExpr(spec.ty.size);
@@ -432,12 +434,14 @@ class UncachedTypeService implements TypeService {
                 _ty: 'array',
                 size: size.val,
                 elem: this.getTySpecType(spec.ty.elemTy),
+                promises,
             };
         } else if (spec.ty) {
             return {
                 _ty: 'fn',
                 params: spec.ty.args.map(a => this.getTySpecType(a)),
                 ret: this.getTySpecType(spec.ty.ret),
+                promises,
             };
         } else {
             const exhaust: never = spec.ty;
