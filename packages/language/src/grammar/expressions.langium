@@ -40,6 +40,7 @@ CallExprSuffix returns CallExprSuffix:
     '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
 ;
 
+// TODO: non-overflowing operators: +?, -?, *?
 infix BinaryExpr on PostfixExpr returns BinaryExpr:
     '*' | '/' | '%'
     > '+' | '-'
@@ -66,7 +67,7 @@ PrimaryExpr returns Expression:
 terminal PromiseSubjectVariable: '$';
 
 ElementReferenceExpr returns ElementReferenceExpr:
-    element=[NamedElementDecl:ID]
+    element=[ReferableDecl:ID]
 ;
 
 PromiseSubjectReference returns Expression:

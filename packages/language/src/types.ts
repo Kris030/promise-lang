@@ -26,7 +26,7 @@ export interface TypeService {
     isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
         t is PrimitiveType<P[number]>;
 
-    getNamedElementDeclType(v: ast.NamedElementDecl): Type;
+    getReferableDeclType(v: ast.ReferableDecl): Type;
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
 
@@ -241,7 +241,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isParameterDeclaration(e)) {
             return this.getTySpecType(e.ty);
         } else if (ast.isVariableDeclaration(e)) {
-            return this.getNamedElementDeclType(e);
+            return this.getReferableDeclType(e);
         } else /* if (isFunctionDefinition(e)) */ {
             return this.getFuncType(e);
         }
@@ -302,7 +302,7 @@ class UncachedTypeService implements TypeService {
         }
     }
 
-    public getNamedElementDeclType(v: ast.NamedElementDecl): Type {
+    public getReferableDeclType(v: ast.ReferableDecl): Type {
         if (ast.isVariableDeclaration(v))
             return v.ty ? this.getTySpecType(v.ty) : this.getExpressionType(v.initial);
 
@@ -316,7 +316,7 @@ class UncachedTypeService implements TypeService {
         if (!e.var.element.ref)
             return { _ty: 'error' };
 
-        const t = this.getNamedElementDeclType(e.var.element.ref);
+        const t = this.getReferableDeclType(e.var.element.ref);
 
         for (const p of e.promises) {
 

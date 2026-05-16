@@ -147,12 +147,12 @@ interface PromiseCheckExpr extends Expression {
     promises: PromiseAttachment[];
 }
 
-type NamedElementDecl = ParameterDeclaration |
-                        VariableDeclaration  |
-                        FunctionDefinition;
+type ReferableDecl = ParameterDeclaration |
+                     VariableDeclaration  |
+                     FunctionDefinition;
 
 interface ElementReferenceExpr extends Expression {
-    element: @NamedElementDecl;
+    element: @ReferableDecl;
 }
 
 interface PostfixExpr extends Expression {
