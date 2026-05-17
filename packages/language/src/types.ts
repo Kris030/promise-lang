@@ -26,7 +26,9 @@ export interface TypeService {
     isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
         t is PrimitiveType<P[number]>;
 
+    getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
     getExpressionType(expr: ast.Expression): Type;
+
     getTySpecType(ty: ast.TySpec): Type;
 
     getReferableDeclType(v: ast.ReferableDecl): Type;
@@ -138,6 +140,9 @@ class UncachedTypeService implements TypeService {
     constructor(services: PromiseLangServices) {
         this.services = services;
     }
+
+    public getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
+    public getExpressionType(expr: ast.Expression): Type;
 
     public getExpressionType(expr: ast.Expression): Type {
         /**/ if (ast.isPromiseSubjectReference(expr)) return this.getPromiseSubjectReferenceType(expr);
@@ -490,6 +495,9 @@ export class CachedTypeService extends UncachedTypeService {
         this.tySpecTypeCache = new WorkspaceCache(services.shared);
         this.exprTypeCache = new WorkspaceCache(services.shared);
     }
+
+    public override getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
+    public override getExpressionType(expr: ast.Expression): Type;
 
     public override getExpressionType(expr: ast.Expression): Type {
         return this.exprTypeCache.get(expr, () => super.getExpressionType(expr));
