@@ -6,11 +6,11 @@ import { UncachedVerificationService, VerificationService } from './verify.js';
 import { PromiseLangInlayHintProvider } from './inlay-hint-provider.js';
 import { PromiseLangSignatureHelper } from './signature-provider.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
+import { ConstEvaluator, UncachedConstEvaluator } from './eval.js';
 import { PromiseLangHoverProvider } from './hover-provider.js';
 import { PromiseLangScopeProvider } from './scope-provider.js';
 import { CachedTypeService, TypeService, } from './types.js';
 import { DeepPartial, type Module, inject } from 'langium';
-import { ConstEvaluator } from './eval.js';
 
 export type PromiseLangAddedServices = {
     VerificationService: VerificationService,
@@ -36,7 +36,7 @@ export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
 
 export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServices & PromiseLangAddedServices> = {
     VerificationService: services => new UncachedVerificationService(services),
-    ConstEvaluator: services => new ConstEvaluator(services),
+    ConstEvaluator: services => new UncachedConstEvaluator(services),
     TypeService: services => new CachedTypeService(services),
 
     validation: {

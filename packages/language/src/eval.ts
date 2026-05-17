@@ -66,7 +66,24 @@ function checkNeq(l: ConstValue, r: ConstValue): boolean {
     }
 }
 
-export class ConstEvaluator {
+export interface ConstEvaluator {
+    // ConstStructValue
+    // ConstArrayValue
+    // ConstCharValue
+
+    evaluateLiteral(l: ast.BooleanLiteral): ConstBooleanValue;
+    evaluateLiteral(l: ast.IntLiteral): ConstIntegerValue;
+    evaluateLiteral(l: ast.StructLiteral): ConstStructValue;
+    evaluateLiteral(l: ast.ArrayLiteral): ConstArrayValue;
+    evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
+    evaluateLiteral(l: ast.Literal): ConstValue | null;
+
+    evaluateArraySizeExpression(e: ast.ArraySizeExpression): ConstIntegerValue | null;
+
+    evaluateConstExpr(e: ast.Expression): ConstValue | null;
+}
+
+export class UncachedConstEvaluator implements ConstEvaluator {
 
     private readonly services: PromiseLangServices;
 
@@ -74,73 +91,88 @@ export class ConstEvaluator {
         this.services = services;
     }
 
+    evaluateLiteral(l: ast.BooleanLiteral): ConstBooleanValue;
+    evaluateLiteral(l: ast.IntLiteral): ConstIntegerValue;
+    evaluateLiteral(l: ast.StructLiteral): ConstStructValue;
+    evaluateLiteral(l: ast.ArrayLiteral): ConstArrayValue;
+    evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
+    evaluateLiteral(l: ast.Literal): ConstValue | null;
+    evaluateLiteral(e: ast.Literal): ConstValue | null {
+        if (ast.isBooleanLiteral(e)) {
+            return booleanC(e.val);
+        } else if (ast.isStringLiteral(e)) {
+            const sl = parseStrLit(e);
+
+            const arr = new Array<ConstCharValue>(sl.binary.length);
+            for (let i = 0; i < arr.length; i++)
+                arr[i] = charC(sl.binary.subarray(i, i + 1));
+
+            return arrayC(sl.binary.length, arr);
+        } else if (ast.isStructLiteral(e)) {
+            if (!e.ty.ref)
+                return null;
+
+            return structC(
+                e.ty.ref,
+                Object.fromEntries(
+                    e.members.map(m => [m.member.ref?.name, this.evaluateConstExpr(m.value)])
+                )
+            );
+        } else if (ast.isFloatLiteral(e)) {
+            throw new Error('floats not supported in const expressions');
+        } else if (ast.isArrayLiteral(e)) {
+            const a = e.elements.map(el => this.evaluateConstExpr(el));
+            if (a.includes(null))
+                return null;
+
+            if (e.repeat) {
+                const c = this.evaluateConstExpr(e.repeat.repeatCount);
+                if (!isConstIntegerValue(c))
+                    return null;
+
+                const rep = e.repeat.toFill ? a.length - c.val : c.val - 1;
+
+                a.length += rep;
+                a.fill(a[a.length - rep - 1]!, a.length - rep, a.length);
+            }
+
+            return arrayC(e.elements.length, a as ConstValue[]);
+        } else if (ast.isCharLiteral(e)) {
+            return charC(parseCharLit(e).binary);
+        } else if (ast.isIntLiteral(e)) {
+            return integerC(parseIntLit(e).num);
+        }
+
+        return null;
+    }
+
+    public evaluateArraySizeExpression(e: ast.ArraySizeExpression): ConstIntegerValue | null {
+        const t = ast.isTySpec(e.subject) ?
+            this.services.TypeService.getTySpecType(e.subject) :
+            this.services.TypeService.getExpressionType(e.subject);
+
+        if (e.memberRef) {
+            if (!(isStructTy(t) && e.memberRef.ref))
+                return null;
+
+            const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
+            if (!isArrayTy(memTy))
+                return null;
+
+            return { _vty: 'integer', val: memTy.size };
+        } else {
+            if (!isArrayTy(t))
+                return null;
+
+            return { _vty: 'integer', val: t.size };
+        }
+    }
+
     public evaluateConstExpr(e: ast.Expression): ConstValue | null {
         if (ast.isLiteral(e)) {
-            if (ast.isBooleanLiteral(e)) {
-                return booleanC(e.val);
-            } else if (ast.isStringLiteral(e)) {
-                const sl = parseStrLit(e);
-
-                const arr = new Array<ConstCharValue>(sl.binary.length);
-                for (let i = 0; i < arr.length; i++)
-                    arr[i] = charC(sl.binary.subarray(i, i + 1));
-
-                return arrayC(sl.binary.length, arr);
-            } else if (ast.isStructLiteral(e)) {
-                if (!e.ty.ref)
-                    return null;
-
-                return structC(
-                    e.ty.ref,
-                    Object.fromEntries(
-                        e.members.map(m => [m.member.ref?.name, this.evaluateConstExpr(m.value)])
-                    )
-                );
-            } else if (ast.isFloatLiteral(e)) {
-                throw new Error('floats not supported in const expressions');
-            } else if (ast.isArrayLiteral(e)) {
-                const a = e.elements.map(el => this.evaluateConstExpr(el));
-                if (a.includes(null))
-                    return null;
-
-                if (e.repeat) {
-                    const c = this.evaluateConstExpr(e.repeat.repeatCount);
-                    if (!isConstIntegerValue(c))
-                        return null;
-
-                    const rep = e.repeat.toFill ? a.length - c.val : c.val - 1;
-
-                    a.length += rep;
-                    a.fill(a[a.length - rep - 1]!, a.length - rep, a.length);
-                }
-
-                return arrayC(e.elements.length, a as ConstValue[]);
-            } else if (ast.isCharLiteral(e)) {
-                return charC(parseCharLit(e).binary);
-            } else if (ast.isIntLiteral(e)) {
-                return integerC(parseIntLit(e).num);
-            } else
-                return null;
+            return this.evaluateLiteral(e);
         } else if (ast.isArraySizeExpression(e)) {
-            const t = ast.isTySpec(e.subject) ?
-                this.services.TypeService.getTySpecType(e.subject) :
-                this.services.TypeService.getExpressionType(e.subject);
-
-            if (e.memberRef) {
-                if (!(isStructTy(t) && e.memberRef.ref))
-                    return null;
-
-                const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
-                if (!isArrayTy(memTy))
-                    return null;
-
-                return { _vty: 'integer', val: memTy.size };
-            } else {
-                if (!isArrayTy(t))
-                    return null;
-
-                return { _vty: 'integer', val: t.size };
-            }
+            return this.evaluateArraySizeExpression(e);
         } else if (ast.isPromiseCheckExpr(e)) {
             // TODO:
             throw new Error('can\'t evaluate promise check at compile time yet');
