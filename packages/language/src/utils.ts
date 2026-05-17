@@ -91,6 +91,18 @@ export const parseCharLit = (cl: ast.CharLiteral): {
 // TODO: size sizes
 export const getSizeTypeBits = (): 8 | 16 | 32 | 64 | 128 => 64;
 
+export const getIntTypeBits = (t: BuiltinIntegerTypeNames): 8 | 16 | 32 | 64 | 128 => {
+    switch (t) {
+        case 'u8': case 'i8': return 8;
+        case 'u16': case 'i16': return 16;
+        case 'u32': case 'i32': return 32;
+        case 'u64': case 'i64': return 64;
+        case 'u128': case 'i128': return 128;
+
+        case 'usize': case 'isize': return getSizeTypeBits();
+    }
+};
+
 export type FloatRoundingMode =
     'RNE' |
     'RNA' |

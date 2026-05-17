@@ -1,6 +1,6 @@
+import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit, zero } from "./utils.js";
 import { builtinIntegerTypeNames, builtinNumericTypeNames } from "./builtins.js";
 import { isArrayTy, isErrorTy, isFunctionTy, PrimitiveType } from "./types.js";
-import { getFloatRoundingMode, getSizeTypeBits, zero } from "./utils.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import { AstNode, AstUtils } from "langium";
 import * as ast from './generated/ast.js';
@@ -97,23 +97,6 @@ export class UncachedVerificationService implements VerificationService {
                 }];
             }
 
-            /* if (ast.isCastExpression(e)) {
-                let promises: ast.PromiseAttachment[];
-
-                const tFrom = this.services.TypeService.getExpressionType(e.expr);
-                const tTo = this.services.TypeService.getTySpecType(e.to);
-
-                switch (this.services.TypeService.builtins.castMatrix[]) {
-                    case value:
-
-                        break;
-
-                    default:
-                        break;
-                }
-                return [{ point: { t: 'cast', node: e.expr }, promises, }];
-            } */
-
             if (ast.isBinaryExpr(e)) {
                 // TODO: overflow?
                 const rt = this.services.TypeService.getExpressionType(e.right);
@@ -170,196 +153,170 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     public buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable {
-        /* let asserts: Map<ast.ReferableDecl, {
-            usedVars: Set<ast.ReferableDecl>
-            assert: string,
-        }[]> = new Map();
+        return '';
+    }
 
-        const range = {
-            start: fn.$cstNode?.range.start!,
-            end: upTo.point.node.$cstNode?.range.start!,
-        };
+    public unaryExprToSmtLib(
+        variables: Map<ast.ReferableDecl, string>,
+        expr: ast.PrefixUnaryExpr,
+        promiseSubject?: string,
+    ): string | null {
+        const innerT = this.services.TypeService.getExpressionType(expr);
+        const inner = this.exprToSmtLib(variables, expr.expr, promiseSubject);
 
-        for (const param of fn.parameters) {
-            asserts.set(param, {
-                usedVars: new Set(),
-                assert: this.createDeclare(param),
-            });
+        if (!inner)
+            return null;
+
+        switch (expr.op) {
+            case '~': return `(bvnot ${inner})`;
+            case '!': return `(not ${inner})`;
+
+            case '+': return inner;
+
+            case '-':
+                if (this.services.TypeService.isPrimitiveType(innerT, 'f32', 'f64')) {
+                    return `(fp.neg ${getFloatRoundingMode()} ${inner})`;
+                } else if (this.services.TypeService.isPrimitiveType(innerT, ...builtinIntegerTypeNames)) {
+                    return `(bvneg ${inner})`;
+                } else
+                    return null;
+
+            default:
+                const exhaust: never = expr.op;
+                return exhaust;
+        }
+    }
+
+    public binaryExprToSmtLib(
+        variables: Map<ast.ReferableDecl, string>,
+        expr: ast.BinaryExpr,
+        promiseSubject: string | undefined,
+    ): string | null {
+        const l = this.exprToSmtLib(variables, expr.left, promiseSubject);
+        const r = this.exprToSmtLib(variables, expr.right, promiseSubject);
+
+        const t = this.services.TypeService.getExpressionType(expr);
+
+        if (l || !r)
+            return null;
+
+        switch (expr.operator) {
+            case '+':
+                if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                    return `(fp.add ${getFloatRoundingMode()} ${l} ${r})`;
+                } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                    return `(bvadd ${l} ${r})`;
+                } else
+                    return null;
+
+            case '-':
+                if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                    return `(fp.sub ${getFloatRoundingMode()} ${l} ${r})`;
+                } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                    return `(bvsub ${l} ${r})`;
+                } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                    return `(bvsub ${l} ${r})`;
+                } else
+                    return null;
+
+            case '*':
+                if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                    return `(fp.mul ${getFloatRoundingMode()} ${l} ${r})`;
+                } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                    return `(bvsub ${l} ${r})`;
+                } else
+                    return null;
+
+            case '/':
+                if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
+                    return `(fp.div ${getFloatRoundingMode()} ${l} ${r})`;
+                } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
+                    return `(bvsub ${l} ${r})`;
+                } else
+                    return null;
+
+            case '!=': return `(not (= ${l} ${r}))`;
+            case '==': return `(= ${l} ${r})`;
+
+            case '&&': return `(and ${l} ${r})`;
+            case '||': return `(or ${l} ${r})`;
+
+            // TODO: int (signed / unsigned) / float / char
+            case '<': return `(< ${l} ${r})`;
+            case '>': return `(> ${l} ${r})`;
+            case '<=': return `(<= ${l} ${r})`;
+            case '>=': return `(>= ${l} ${r})`;
+
+            case '^': return `(^ ${l} ${r})`;
+            case '%': return `(% ${l} ${r})`;
+
+            case '|': return `(bvor ${l} ${r})`;
+            case '&': return `(bvnot ${l} ${r})`;
+
+            // signed / unsigned
+            case '<<': return `(bvshift ${l} ${r})`;
+            case '>>': return `(bvshift ${l} ${r})`;
+
+            default:
+                const exhaust: never = expr.operator;
+                return exhaust;
+        }
+    }
+
+    public literalExprToSmtLib(expr: ast.Literal): string | null {
+        if (ast.isIntLiteral(expr)) {
+            const num = this.services.ConstEvaluator.evaluateLiteral(expr).val;
+            const t = this.services.TypeService.getExpressionType(expr);
+
+            return `(_ bv${getIntTypeBits(t.ref.name)} ${num})`;
         }
 
-        const inner = (e: ast.Statement | ast.Expression) => {
-            if (!CstUtils.inRange(range, e.$cstNode!.range))
-                return;
+        if (ast.isBooleanLiteral(expr)) {
+            return expr.val ? 'true' : 'false';
+        }
 
-            if (ast.isBlockStmt(e)) {
-                for (const s of e.stmts)
-                    inner(s);
+        if (ast.isCharLiteral(expr)) {
+            return `(_ Char ${parseCharLit(expr).binary[0]})`;
+        }
 
-                return;
-            }
+        /* if (ast.isFloatLiteral(expr)) {
+            const t = this.services.TypeService.getExpressionType(expr);
+            const num = parseFloatLit(expr);
+    
+            return `${(num.)}${(t as PrimitiveType<BuiltinNumericTypeNames>).ref.name}`;
+        } */
 
-            if (ast.isAssignmentStmt(e)) {
+        return null;
+    }
 
-                inner(e.left);
-                inner(e.val);
+    public arraySizeExprToSmtLib(expr: ast.ArraySizeExpression): string | null {
+        const num = this.services.ConstEvaluator.evaluateArraySizeExpression(expr)?.val;
+        if (!num)
+            return null;
 
-                // TODO: simple expr...
-
-                // [var / param] = ...;
-                if (ast.isElementReferenceExpr(e.left) && e.left.element.ref) {
-                    const r = e.left.element.ref;
-                    asserts = asserts.filter(a => !a.usedVars.has(r));
-                }
-
-                return;
-            }
-
-            if (ast.isVariableDeclaration(e)) {
-                inner(e.initial);
-
-                asserts.push({
-                    usedVars: new Set(), // technically doesn't 'use' the variables
-                    assert: this.createDeclare(variables, e),
-                });
-                return;
-            }
-
-            if (ast.isIfStmt(e)) {
-                if (ast.isPromiseCheckExpr(e.condition) && e.condition.var.element.ref) {
-                    const usedVars = new Set([e.condition.var.element.ref]);
-                    asserts.get({
-                        usedVars,
-                        assert: `(assert }`,
-                    });
-                }
-
-                return;
-            }
-        };
-
-        const a = (a: ast.ReferableDecl) => {
-            const r = asserts.get(a);
-            if (r)
-                return r;
-
-            const n = [];
-            asserts.set(a, n);
-
-            return n
-        };
-
-        inner(fn.stmts);
-
-        // const solver = new this.ctx.Solver();
-        // void solver;
-
-        return Array.from(asserts.values()).map(a => a.assert).join('\n'); */
-
-        return '';
+        return `(_ bv${getSizeTypeBits()} ${num})`;
     }
 
     public exprToSmtLib(
         variables: Map<ast.ReferableDecl, string>,
         expr: ast.Expression,
-        promiseSubject?: string,
+        promiseSubject: string | undefined,
     ): string | null {
+
         if (ast.isPrefixUnaryExpr(expr)) {
-            const innerT = this.services.TypeService.getExpressionType(expr);
-            const inner = this.exprToSmtLib(variables, expr.expr);
-
-            if (!inner)
-                return null;
-
-            switch (expr.op) {
-                case '~': return `(bvnot ${inner})`;
-                case '!': return `(not ${inner})`;
-
-                case '+': return inner;
-
-                case '-':
-                    if (this.services.TypeService.isPrimitiveType(innerT, 'f32', 'f64')) {
-                        return `(fp.neg ${getFloatRoundingMode()} ${inner})`;
-                    } else if (this.services.TypeService.isPrimitiveType(innerT, ...builtinIntegerTypeNames)) {
-                        return `(bvneg ${inner})`;
-                    } else
-                        return null;
-
-                default:
-                    const exhaust: never = expr.op;
-                    return exhaust;
-            }
+            return this.unaryExprToSmtLib(variables, expr, promiseSubject);
         }
 
         if (ast.isBinaryExpr(expr)) {
-            const l = this.exprToSmtLib(variables, expr.left);
-            const r = this.exprToSmtLib(variables, expr.right);
+            return this.binaryExprToSmtLib(variables, expr, promiseSubject);
+        }
 
-            const t = this.services.TypeService.getExpressionType(expr);
+        if (ast.isArraySizeExpression(expr)) {
+            return this.arraySizeExprToSmtLib(expr);
+        }
 
-            if (l || !r)
-                return null;
-
-            switch (expr.operator) {
-                case '+':
-                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
-                        return `(fp.add ${getFloatRoundingMode()} ${l} ${r})`;
-                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
-                        return `(bvadd ${l} ${r})`;
-                    } else
-                        return null;
-
-                case '-':
-                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
-                        return `(fp.sub ${getFloatRoundingMode()} ${l} ${r})`;
-                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
-                        return `(bvsub ${l} ${r})`;
-                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
-                        return `(bvsub ${l} ${r})`;
-                    } else
-                        return null;
-
-                case '*':
-                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
-                        return `(fp.mul ${getFloatRoundingMode()} ${l} ${r})`;
-                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
-                        return `(bvsub ${l} ${r})`;
-                    } else
-                        return null;
-
-                case '/':
-                    if (this.services.TypeService.isPrimitiveType(t, 'f32', 'f64')) {
-                        return `(fp.div ${getFloatRoundingMode()} ${l} ${r})`;
-                    } else if (this.services.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames)) {
-                        return `(bvsub ${l} ${r})`;
-                    } else
-                        return null;
-
-                case '!=': return `(not (= ${l} ${r}))`;
-                case '==': return `(= ${l} ${r})`;
-
-                case '&&': return `(and ${l} ${r})`;
-                case '||': return `(or ${l} ${r})`;
-
-                // TODO: int (signed / unsigned) / float / char
-                case '<': return `(< ${l} ${r})`;
-                case '>': return `(> ${l} ${r})`;
-                case '<=': return `(<= ${l} ${r})`;
-                case '>=': return `(>= ${l} ${r})`;
-
-                case '^': return `(^ ${l} ${r})`;
-                case '%': return `(% ${l} ${r})`;
-
-                case '|': return `(bvor ${l} ${r})`;
-                case '&': return `(bvnot ${l} ${r})`;
-
-                // signed / unsigned
-                case '<<': return `(bvshift ${l} ${r})`;
-                case '>>': return `(bvshift ${l} ${r})`;
-
-                default:
-                    const exhaust: never = expr.operator;
-                    return exhaust;
-            }
+        if (ast.isLiteral(expr)) {
+            return this.literalExprToSmtLib(expr);
         }
 
         if (ast.isPromiseSubjectReference(expr)) {
@@ -379,9 +336,9 @@ export class UncachedVerificationService implements VerificationService {
 
 // TODO: z3 as job with timeout
 
-function declarePrimitiveVarDecl(name: string, t: PrimitiveType): string {
+const declarePrimitiveVarDecl = (name: string, t: PrimitiveType): string => {
 
-    let v;
+    let v: string;
     switch (t.ref.name) {
         case 'unit': return ''; // TODO: unit?
 

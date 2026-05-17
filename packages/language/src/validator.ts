@@ -5,9 +5,6 @@ import * as ast from './generated/ast.js';
 import { BuiltinTypeNames } from './builtins.js';
 import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 
-/**
- * Register custom validation checks.
- */
 export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.Validator;
     const registry = services.validation.ValidationRegistry;
@@ -54,16 +51,12 @@ export function registerValidationChecks(services: PromiseLangServices) {
     registry.register(checks, validator);
 }
 
-/**
- * Implementation of custom validations.
- */
 export class PromiseLangValidator {
 
     private readonly services: PromiseLangServices;
 
     constructor(services: PromiseLangServices) {
         this.services = services;
-        void this.services;
     }
 
     validateNoDeclDuplication(
