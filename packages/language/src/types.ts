@@ -26,9 +26,11 @@ export interface TypeService {
     isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
         t is PrimitiveType<P[number]>;
 
-    getReferableDeclType(v: ast.ReferableDecl): Type;
     getExpressionType(expr: ast.Expression): Type;
     getTySpecType(ty: ast.TySpec): Type;
+
+    getReferableDeclType(v: ast.ReferableDecl): Type;
+    getFunctionType(fn: ast.FunctionDefinition): FunctionType;
 
     get builtins(): {
         readonly all: {
@@ -263,7 +265,7 @@ class UncachedTypeService implements TypeService {
         } else if (ast.isVariableDeclaration(e)) {
             return this.getReferableDeclType(e);
         } else /* if (isFunctionDefinition(e)) */ {
-            return this.getFuncType(e);
+            return this.getFunctionType(e);
         }
 
         // return { _ty: 'error' };
@@ -329,7 +331,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isParameterDeclaration(v))
             return this.getTySpecType(v.ty);
 
-        return this.getFuncType(v);
+        return this.getFunctionType(v);
     }
 
     private getPromiseCheckExprType(e: ast.PromiseCheckExpr): Type {
@@ -468,11 +470,11 @@ class UncachedTypeService implements TypeService {
         }
     }
 
-    private getFuncType(fn: ast.FunctionDefinition): Type {
+    public getFunctionType(fn: ast.FunctionDefinition): FunctionType {
         return {
             _ty: 'fn',
             params: fn.parameters.map(p => this.getTySpecType(p.ty)),
-            ret: this.getTySpecType(fn.returnTy),
+            ret: fn.returnTy ? this.getTySpecType(fn.returnTy) : this.builtins.all.unit,
         };
     }
 }

@@ -119,26 +119,6 @@ export class UncachedVerificationService implements VerificationService {
                 const rt = this.services.TypeService.getExpressionType(e.right);
 
                 if (this.services.TypeService.isPrimitiveType(rt, ...builtinNumericTypeNames) && ['%', '/'].includes(e.operator)) {
-                    /* const p: ast.PromiseAttachment = {
-                        $type: 'PromiseAttachment',
-                        $container: null!,
-                        attachment: {
-                            $type: "AnonymPromiseAttachment",
-                            $container: null!,
-
-                            expr: {
-                                $type: 'BinaryExpr',
-                                left: { $type: 'PromiseSubjectReference', },
-                                operator: '!=',
-                                right: {
-                                    $type: this.services.TypeService.isPrimitiveType(rt, ...builtinIntegerTypeNames) ?
-                                        'IntLiteral' : 'FloatLiteral',
-                                    val: zero(rt.ref.name),
-                                },
-                            } as ast.BinaryExpr,
-                        } as ast.AnonymPromiseAttachment,
-                    }; */
-
                     const p = this.services.parser.LangiumParser.parse<ast.PromiseAttachment>(
                         `{ $ != ${zero(rt.ref.name)} }`,
                         { rule: 'AnonymPromiseAttachment' },
@@ -149,13 +129,12 @@ export class UncachedVerificationService implements VerificationService {
                         promises: [p],
                     }];
                 }
-
             }
 
-            if (ast.isReturnStmt(e) && e.expr && fn.returnTy.promises.length !== 0) {
+            if (ast.isReturnStmt(e) && e.expr && (fn.returnTy?.promises.length ?? 0) !== 0) {
                 return [{
                     point: { t: 'return', node: e.expr, },
-                    promises: fn.returnTy.promises,
+                    promises: fn.returnTy?.promises ?? [],
                 }];
             }
 
@@ -383,11 +362,14 @@ export class UncachedVerificationService implements VerificationService {
             }
         }
 
-        if (ast.isPromiseSubjectReference(expr) && promiseSubject) {
-            return promiseSubject;
+        if (ast.isPromiseSubjectReference(expr)) {
+            return promiseSubject ?? null;
         }
 
-        if (ast.isElementReferenceExpr(expr) && expr.element.ref) {
+        if (ast.isElementReferenceExpr(expr)) {
+            if (!expr.element.ref)
+                return null;
+
             return variables.get(expr.element.ref) ?? null;
         }
 

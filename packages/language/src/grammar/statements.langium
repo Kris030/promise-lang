@@ -35,7 +35,12 @@ AssignmentStmt returns AssignmentStmt:
     left=Expression '=' val=Expression ';'
 ;
 
+ExpressionStmt returns ExpressionStmt:
+    expr=Expression ';'
+;
+
 Statement returns Statement:
+    ExpressionStmt |
     AssignmentStmt |
     WhileLoopStmt  |
     Declaration    |

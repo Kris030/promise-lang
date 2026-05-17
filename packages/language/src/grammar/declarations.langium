@@ -32,7 +32,7 @@ FunctionDefinition returns FunctionDefinition:
 
     '('(parameters+=ParameterDeclaration (',' parameters+=ParameterDeclaration)* ','?)? ')'
 
-    '->' returnTy=TySpec
+    ('->' returnTy=TySpec)?
 
     stmts=BlockStmt
 ;

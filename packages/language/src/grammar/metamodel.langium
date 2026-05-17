@@ -23,7 +23,7 @@ interface VariableDeclaration extends Declaration {
 }
 interface FunctionDefinition extends Declaration {
     parameters: ParameterDeclaration[];
-    returnTy: TySpec;
+    returnTy?: TySpec;
     stmts: BlockStmt;
 }
 
@@ -95,6 +95,9 @@ interface BlockStmt extends Statement {
 interface AssignmentStmt extends Statement {
     left: Expression;
     val: Expression;
+}
+interface ExpressionStmt extends Statement {
+    expr: Expression;
 }
 
 interface Literal extends Expression {

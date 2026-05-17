@@ -186,11 +186,12 @@ export class PromiseLangValidator {
     }
 
     validateFunctionHasReturn(func: ast.FunctionDefinition, accept: ValidationAcceptor): void {
-        if (typesCompatible(this.services.TypeService.getTySpecType(func.returnTy), this.services.TypeService.builtins.all.unit))
+        const retT = this.services.TypeService.getFunctionType(func).ret;
+        if (typesCompatible(retT, this.services.TypeService.builtins.all.unit))
             return;
 
         if (!AstUtils.streamAllContents(func).find(ast.isReturnStmt))
-            accept('error', 'function has no return statement', { node: func.returnTy });
+            accept('error', 'function has no return statement', { node: func.returnTy! });
     }
 
     validateReturnType(ret: ast.ReturnStmt, accept: ValidationAcceptor) {
@@ -199,7 +200,7 @@ export class PromiseLangValidator {
             return;
 
         const retTy = ret.expr ? this.services.TypeService.getExpressionType(ret.expr) : this.services.TypeService.builtins.all.unit;
-        const funcRetTy = this.services.TypeService.getTySpecType(func.returnTy);
+        const funcRetTy = this.services.TypeService.getFunctionType(func).ret;
 
         if (!typesCompatible(funcRetTy, retTy))
             accept('error', `function has return type ${typeToString(funcRetTy)}, not ${typeToString(retTy)}`, { node: ret });

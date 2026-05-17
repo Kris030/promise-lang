@@ -35,7 +35,7 @@ export class PromiseLangHoverProvider extends AstNodeHoverProvider {
         }
 
         if (ast.isFunctionDefinition(node)) {
-            const ret = typeToString(this.services.TypeService.getTySpecType(node.returnTy));
+            const ret = typeToString(this.services.TypeService.getFunctionType(node).ret);
 
             const args = node.parameters.map(a =>
                 `${a.name}: ${typeToString(this.services.TypeService.getTySpecType(a.ty))}`
