@@ -1,6 +1,6 @@
 import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit, zero } from "./utils.js";
 import { builtinIntegerTypeNames, builtinNumericTypeNames } from "./builtins.js";
-import { isArrayTy, isErrorTy, isFunctionTy, PrimitiveType } from "./types.js";
+import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, PrimitiveType } from "./types.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import { AstNode, AstUtils } from "langium";
 import * as ast from './generated/ast.js';
@@ -138,6 +138,28 @@ export class UncachedVerificationService implements VerificationService {
                 if (!isErrorTy(t) && t.promises) {
                     return [{
                         point: { t: 'assign', node: e.val, },
+                        promises: t.promises,
+                    }];
+                }
+            }
+
+            if (ast.isStructLiteralMember(e) && e.member.ref) {
+                const t = this.services.TypeService.getReferableDeclType(e.member.ref);
+
+                if (!isErrorTy(t) && t.promises) {
+                    return [{
+                        point: { t: 'assign', node: e.value, },
+                        promises: t.promises,
+                    }];
+                }
+            }
+
+            if (ast.isExpression(e) && ast.isArrayLiteral(e.$container)) {
+                const t = (this.services.TypeService.getExpressionType(e.$container) as ArrayType).elem;
+
+                if (!isErrorTy(t) && t.promises) {
+                    return [{
+                        point: { t: 'assign', node: e, },
                         promises: t.promises,
                     }];
                 }
