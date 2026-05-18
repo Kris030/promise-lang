@@ -6,12 +6,14 @@ import { parseFloatLit, parseIntLit, parseStrLit } from "./utils.js";
 import { isConstIntegerValue } from "./eval.js";
 import { builtinsURI } from "./workspacemanager.js";
 
-export type StructType = { _ty: 'struct'; ref: ast.StructDeclaration; };
-export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; };
-export type ArrayType = { _ty: 'array'; elem: Type; size: number; };
+export type TypePromiseAttachment = { promises?: ast.PromiseAttachment[]; };
+
+export type StructType = { _ty: 'struct'; ref: ast.StructDeclaration; } & TypePromiseAttachment;
+export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; } & TypePromiseAttachment;
+export type ArrayType = { _ty: 'array'; elem: Type; size: number; } & TypePromiseAttachment;
 export type ErrorType = { _ty: 'error'; };
 
-export type Type = ErrorType | ((StructType | ArrayType | FunctionType) & { promises?: ast.PromiseAttachment[], });
+export type Type = ErrorType | StructType | ArrayType | FunctionType;
 
 export const isFunctionTy = (ty: Type): ty is FunctionType => ty._ty === 'fn';
 export const isStructTy = (ty: Type): ty is StructType => ty._ty === 'struct';
@@ -142,20 +144,61 @@ class UncachedTypeService implements TypeService {
     }
 
     public getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
-    public getExpressionType(expr: ast.Expression): Type;
+    public getExpressionType(expr: ast.Expression, expected?: StructType | ArrayType | FunctionType): Type;
 
     public getExpressionType(expr: ast.Expression): Type {
-        /**/ if (ast.isPromiseSubjectReference(expr)) return this.getPromiseSubjectReferenceType(expr);
-        else if (ast.isElementReferenceExpr(expr)) return this.getElementReferenceExprType(expr);
-        else if (ast.isArraySizeExpression(expr)) return this.builtins.all.usize;
-        else if (ast.isPromiseCheckExpr(expr)) return this.getPromiseCheckExprType(expr);
-        else if (ast.isPrefixUnaryExpr(expr)) return this.getPrefixUnaryExprType(expr);
-        else if (ast.isCastExpression(expr)) return this.getCastExpressionType(expr);
-        else if (ast.isPostfixExpr(expr)) return this.getPostfixExprType(expr);
-        else if (ast.isBinaryExpr(expr)) return this.getBinaryExprType(expr);
-        else if (ast.isLiteral(expr)) return this.getLiteralType(expr);
+        let t;
 
-        return { _ty: 'error' };
+        /**/ if (ast.isPromiseSubjectReference(expr)) t = this.getPromiseSubjectReferenceType(expr);
+        else if (ast.isElementReferenceExpr(expr)) t = this.getElementReferenceExprType(expr);
+        else if (ast.isArraySizeExpression(expr)) t = this.builtins.all.usize;
+        else if (ast.isPromiseCheckExpr(expr)) t = this.getPromiseCheckExprType(expr);
+        else if (ast.isPrefixUnaryExpr(expr)) t = this.getPrefixUnaryExprType(expr);
+        else if (ast.isCastExpression(expr)) t = this.getCastExpressionType(expr);
+        else if (ast.isPostfixExpr(expr)) t = this.getPostfixExprType(expr);
+        else if (ast.isBinaryExpr(expr)) t = this.getBinaryExprType(expr);
+        else if (ast.isLiteral(expr)) t = this.getLiteralType(expr);
+        else return { _ty: 'error' };
+
+        if (isErrorTy(t))
+            return t;
+
+        let expected: Type | undefined = undefined;
+
+        const vdec = AstUtils.getContainerOfType(expr, ast.isVariableDeclaration);
+        if (vdec?.ty && expr === vdec.initial) {
+            expected = this.getTySpecType(vdec?.ty);
+        } else {
+            const ass = AstUtils.getContainerOfType(expr, ast.isAssignmentStmt);
+            if (ass?.left && expr === ass.val)
+                expected = this.getExpressionType(ass.left);
+        }
+
+        // FIXME: hacky way to propagate array element promises down
+        if (expected && typesCompatible(t, expected)) {
+            const prop = (t: Type, tExp: Type): Type => {
+                if (isArrayTy(t)) {
+                    return {
+                        _ty: 'array',
+                        size: t.size,
+                        elem: prop(t.elem as typeof expected, (expected as typeof t).elem),
+                        promises: (tExp as typeof t).promises,
+                    };
+                } else if (isFunctionTy(t)) {
+                    return {
+                        _ty: 'fn',
+                        params: t.params.map((p, idx) => prop(p, (tExp as typeof t).params[idx])),
+                        ret: prop(t.ret, (tExp as typeof t).ret),
+                    };
+                } else {
+                    return tExp;
+                }
+            };
+
+            t = prop(t, expected);
+        }
+
+        return t;
     }
 
     isPrimitiveType(t: Type): t is PrimitiveType;
@@ -436,7 +479,7 @@ class UncachedTypeService implements TypeService {
 
             return {
                 _ty: 'struct',
-                ref: spec.ty.struct.ref, 
+                ref: spec.ty.struct.ref,
                 promises,
             };
         } else if (ast.isArrayType(spec.ty)) {
