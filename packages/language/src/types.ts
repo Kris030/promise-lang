@@ -261,19 +261,7 @@ class UncachedTypeService implements TypeService {
 
     private getElementReferenceExprType(ref: ast.ElementReferenceExpr): Type {
         const e = ref.element.ref;
-
-        if (!e)
-            return { _ty: 'error' };
-
-        if (ast.isParameterDeclaration(e)) {
-            return this.getTySpecType(e.ty);
-        } else if (ast.isVariableDeclaration(e)) {
-            return this.getReferableDeclType(e);
-        } else /* if (isFunctionDefinition(e)) */ {
-            return this.getFunctionType(e);
-        }
-
-        // return { _ty: 'error' };
+        return e ? this.getReferableDeclType(e) : { _ty: 'error' };
     }
 
     private getPostfixExprType(e: ast.PostfixExpr): Type {
@@ -333,7 +321,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isVariableDeclaration(v))
             return v.ty ? this.getTySpecType(v.ty) : this.getExpressionType(v.initial);
 
-        if (ast.isParameterDeclaration(v))
+        if (ast.isParameterDeclaration(v) || ast.isStructMemberDeclaration(v))
             return this.getTySpecType(v.ty);
 
         return this.getFunctionType(v);

@@ -13,6 +13,6 @@ TySpecStructRef returns TySpecStructRef:
 
 TySpec returns TySpec:
     ty=(TySpecStructRef | ArrayType | FunctionType)
-    
+
     ('#' promises+=PromiseAttachment)*
 ;

@@ -150,8 +150,9 @@ interface PromiseCheckExpr extends Expression {
     promises: PromiseAttachment[];
 }
 
-type ReferableDecl = ParameterDeclaration |
-                     VariableDeclaration  |
+type ReferableDecl = StructMemberDeclaration |
+                     ParameterDeclaration    |
+                     VariableDeclaration     |
                      FunctionDefinition;
 
 interface ElementReferenceExpr extends Expression {

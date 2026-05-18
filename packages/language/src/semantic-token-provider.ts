@@ -210,6 +210,8 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
                 type = SemanticTokenTypes.variable;
             else if (ast.isFunctionDefinition(node.element.ref))
                 type = SemanticTokenTypes.function;
+            else if (ast.isStructMemberDeclaration(node.element.ref))
+                type = SemanticTokenTypes.property;
 
             if (type) {
                 acceptor({
