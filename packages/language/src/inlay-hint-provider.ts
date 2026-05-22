@@ -28,12 +28,17 @@ export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
             if (!position)
                 return;
 
-            const t = typeToString(this.services.TypeService.getReferableDeclType(node));
+            const t = this.services.TypeService.getReferableDeclType(node);
+            const label = `: ${typeToString(t)}`;
 
             acceptor({
                 position,
-                label: `: ${t}`,
+                label,
                 kind: InlayHintKind.Type,
+                textEdits: [{
+                    range: { start: position, end: position },
+                    newText: label,
+                }]
             });
         }
 
