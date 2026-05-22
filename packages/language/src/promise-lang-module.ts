@@ -4,6 +4,7 @@ import { PromiseLangValidator, registerValidationChecks } from './validator.js';
 import { PromiseLangSemanticTokenProvider } from './semantic-token-provider.js';
 import { UncachedVerificationService, VerificationService } from './verify.js';
 import { PromiseLangInlayHintProvider } from './inlay-hint-provider.js';
+import { PromiseLangNodeKindProvider } from './node-kind-provider.js';
 import { PromiseLangSignatureHelper } from './signature-provider.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
 import { ConstEvaluator, UncachedConstEvaluator } from './eval.js';
@@ -59,6 +60,9 @@ export type PromiseLangSharedServices = LangiumSharedServices;
 export const PromiseLangSharedModule: Module<PromiseLangSharedServices, DeepPartial<PromiseLangSharedServices>> = {
     workspace: {
         WorkspaceManager: services => new PromiseLangWorkspaceManager(services)
+    },
+    lsp: {
+        NodeKindProvider: () => new PromiseLangNodeKindProvider(),
     },
 }
 
