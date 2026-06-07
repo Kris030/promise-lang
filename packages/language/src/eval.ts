@@ -174,8 +174,8 @@ export class UncachedConstEvaluator implements ConstEvaluator {
         } else if (ast.isArraySizeExpression(e)) {
             return this.evaluateArraySizeExpression(e);
         } else if (ast.isPromiseCheckExpr(e)) {
-            // TODO:
-            throw new Error('can\'t evaluate promise check at compile time yet');
+            // TODO: eval promise check at compile time
+            return null;
         } else if (ast.isPrefixUnaryExpr(e)) {
             const exp = this.evaluateConstExpr(e.expr);
 

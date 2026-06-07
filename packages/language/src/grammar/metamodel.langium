@@ -9,7 +9,7 @@ interface Module extends Element {
     declarations: Declaration[];
 }
 
-interface Declaration extends NamedElement, Statement {
+interface Declaration extends NamedElement {
 }
 
 interface NamedPromiseDeclaration extends Declaration {
@@ -17,7 +17,7 @@ interface NamedPromiseDeclaration extends Declaration {
     args: ParameterDeclaration[];
     expr: Expression;
 }
-interface VariableDeclaration extends Declaration {
+interface VariableDeclaration extends Declaration, Statement {
     ty?: TySpec;
     initial: Expression;
 }
@@ -90,13 +90,14 @@ interface WhileLoopStmt extends Statement {
     block: BlockStmt;
 }
 interface BlockStmt extends Statement {
-    stmts: Statement[];
+    stmts: (Statement | Declaration)[];
 }
 interface AssignmentStmt extends Statement {
     left: Expression;
     val: Expression;
 }
 interface ExpressionStmt extends Statement {
+    discardReturn: boolean;
     expr: Expression;
 }
 

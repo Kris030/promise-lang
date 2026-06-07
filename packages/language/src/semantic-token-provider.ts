@@ -4,7 +4,6 @@ import { SemanticTokenTypes } from "vscode-languageserver";
 import { SemanticTokenAcceptor } from "langium/lsp";
 import * as ast from './generated/ast.js';
 
-
 export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticTokenProvider {
 
     protected override highlightElement(node: AstNode, acceptor: SemanticTokenAcceptor): void {
@@ -79,6 +78,16 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
                 node,
                 property: 'memberRef',
                 type: SemanticTokenTypes.property,
+            });
+
+            return;
+        }
+
+        if (ast.isExpressionStmt(node)) {
+            acceptor({
+                node,
+                property: 'discardReturn',
+                type: SemanticTokenTypes.keyword,
             });
 
             return;

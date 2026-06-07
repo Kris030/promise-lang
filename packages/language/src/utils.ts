@@ -122,14 +122,14 @@ export const getVerificationPointPreLabeler = (v: VerificationPoint, escaped: bo
     const lt = escaped ? '&lt;' : '<';
     const gt = escaped ? '&gt;' : '>';
 
-    return `${lt}p#${v.promises.map(p => p.$cstNode?.text).join('#')}${gt}`;
+    return `${lt}${v.promises.map(p => p.$cstNode?.text).join(' ')}${gt}`;
 };
 
 export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: boolean): string => {
     const lt = escaped ? '&lt;' : '<';
     const gt = escaped ? '&gt;' : '>';
 
-    return `${lt}/p${gt}`;
+    return `${lt}/${gt}`;
 };
 
 export const zero = <T extends BuiltinNumericTypeNames>(numT: T): `0${T}` => `0${numT}`;

@@ -3,6 +3,8 @@ import { builtinIntegerTypeNames, builtinNumericTypeNames } from "./builtins.js"
 import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, PrimitiveType } from "./types.js";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import { AstNode, AstUtils } from "langium";
+import { toString } from "langium/generate";
+import { dumpCfg } from "./controlflow.js";
 import * as ast from './generated/ast.js';
 
 export type Verifiable = string;

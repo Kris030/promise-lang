@@ -1,5 +1,6 @@
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
 import { PromiseLangGeneratedModule, PromiseLangGeneratedSharedModule } from './generated/module.js';
+import { type ControlFlowService, UncachedControlFlowService } from './controlflow.js';
 import { PromiseLangValidator, registerValidationChecks } from './validator.js';
 import { PromiseLangSemanticTokenProvider } from './semantic-token-provider.js';
 import { UncachedVerificationService, VerificationService } from './verify.js';
@@ -15,6 +16,7 @@ import { DeepPartial, type Module, inject } from 'langium';
 
 export type PromiseLangAddedServices = {
     VerificationService: VerificationService,
+    ControlFlowService: ControlFlowService,
     ConstEvaluator: ConstEvaluator,
     TypeService: TypeService,
 
@@ -39,6 +41,7 @@ export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServic
     VerificationService: services => new UncachedVerificationService(services),
     ConstEvaluator: services => new UncachedConstEvaluator(services),
     TypeService: services => new CachedTypeService(services),
+    ControlFlowService: services => new UncachedControlFlowService(services),
 
     validation: {
         Validator: services => new PromiseLangValidator(services),

@@ -4,15 +4,6 @@ ReturnStmt returns ReturnStmt:
     'return' (expr=Expression)? ';'
 ;
 
-// interface Statement {
-// }
-
-// interface CompositeStatement extends Statement {
-//     stmts: Statement[]
-// }
-
-// interface ElseStmt extends CompositeStatement {}
-
 IfStmt returns IfStmt:
     'if' '(' condition=Expression ')' block=BlockStmt
 
@@ -28,7 +19,7 @@ WhileLoopStmt returns WhileLoopStmt:
 ;
 
 BlockStmt returns BlockStmt:
-    '{' (stmts+=Statement)* '}'
+    '{' (stmts+=(Statement | Declaration))* '}'
 ;
 
 AssignmentStmt returns AssignmentStmt:
@@ -36,18 +27,15 @@ AssignmentStmt returns AssignmentStmt:
 ;
 
 ExpressionStmt returns ExpressionStmt:
-    expr=Expression ';'
+    (discardReturn?='_' '=')? expr=Expression ';'
 ;
 
 Statement returns Statement:
     ExpressionStmt |
     AssignmentStmt |
     WhileLoopStmt  |
-    Declaration    |
     ReturnStmt     |
     BlockStmt      |
     LoopStmt       |
     IfStmt
 ;
-
-// choose(arr1, arr2, rand())[0] = 123;

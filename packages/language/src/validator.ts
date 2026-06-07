@@ -40,12 +40,21 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateVariableDeclarationType,
         ],
         NamedPromiseDeclaration: [
-            validator.validateNamedPromiseReturnType,
+            validator.validatePromiseExprIsBool,
             validator.validateNoDeclDuplication,
         ],
         CallExprSuffix: [
             validator.validateCallExpressionArgTypes,
         ],
+        ExpressionStmt: [
+            validator.validateUnusedReturn,
+        ],
+        NamedPromiseAttachment: [
+            validator.validateNamedPromiseAttachmentArgs
+        ],
+        AnonymPromiseAttachment: [
+            validator.validatePromiseExprIsBool,
+        ]
     };
 
     registry.register(checks, validator);
@@ -199,7 +208,7 @@ export class PromiseLangValidator {
             accept('error', `function has return type ${typeToString(funcRetTy)}, not ${typeToString(retTy)}`, { node: ret });
     }
 
-    validateNamedPromiseReturnType(np: ast.NamedPromiseDeclaration, accept: ValidationAcceptor) {
+    validatePromiseExprIsBool(np: ast.NamedPromiseDeclaration | ast.AnonymPromiseAttachment, accept: ValidationAcceptor) {
         const ty = this.services.TypeService.getExpressionType(np.expr);
 
         if (!typesCompatible(this.services.TypeService.builtins.all.bool, ty))
@@ -229,8 +238,9 @@ export class PromiseLangValidator {
             return;
         }
 
-        if (ft.params.length !== call.args.length)
+        if (ft.params.length !== call.args.length) {
             accept('error', 'calling with different argument count', { node: call.$container.$container! });
+        }
 
         const c = Math.min(call.args.length, ft.params.length);
         for (let i = 0; i < c; i++) {
@@ -270,6 +280,39 @@ export class PromiseLangValidator {
             (sl.ty.ref.name as BuiltinTypeNames) != 'unit'
         ) {
             accept('error', 'Builtins can\'t be created with struct literal expressions', { node: sl });
+        }
+    }
+
+    validateUnusedReturn(es: ast.ExpressionStmt, accept: ValidationAcceptor) {
+        if (!es.discardReturn && !this.services.TypeService.isPrimitiveType(this.services.TypeService.getExpressionType(es.expr), 'unit')) {
+            accept('warning', 'unused return value', { node: es });
+        }
+    }
+
+    validateNamedPromiseAttachmentArgs(a: ast.NamedPromiseAttachment, accept: ValidationAcceptor) {
+        if (!a.promise.ref) {
+            return;
+        }
+
+        const l1 = a.args.length;
+        const l2 = a.promise.ref.args.length;
+
+        if (l1 !== l2) {
+            accept('error', `number of promise arguments (${l1}) doesn't match declaration (${l2})`, { node: a });
+        }
+
+        const l = Math.min(l1, l2);
+        for (let i = 0; i < l; i++) {
+            const t1 = this.services.TypeService.getTySpecType(a.promise.ref.args[i].ty);
+            const t2 = this.services.TypeService.getExpressionType(a.args[i]);
+
+            if (!typesCompatible(t1, t2)) {
+                accept(
+                    'error',
+                    `invalid argument type ${typeToString(t2)}, should be ${typeToString(t1)}`,
+                    { node: a.args[i] }
+                );
+            }
         }
     }
 }

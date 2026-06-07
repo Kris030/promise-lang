@@ -64,7 +64,6 @@ export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
                 acceptor({
                     position: CstUtils.getPreviousNode(CstUtils.getNextNode(vp.point.node.$cstNode, true)!)!.range.end,
                     label: b,
-                    tooltip: b,
                 });
             }
         }
