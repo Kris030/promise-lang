@@ -1,9 +1,3 @@
-#import "language-design.typ" as languageDesign
-#import "verification.typ" as verification
-#import "motivation.typ" as motivation
-#import "abstract.typ" as abstract
-#import "context.typ" as ctx
-
 #set document(
   author: "Bácskai Kristóf",
   date: datetime(
@@ -11,21 +5,25 @@
     month: 6,
     day: 3,
   ),
-  title: [ First-class compositional verification ],
+  
+  title: [ First-class verification for dummies ],
 )
 
 #set page(
   paper: "a4",
-  // margin: (x: 1.8cm, y: 1.5cm),
   header: align(right)[ #context document.title ],
   footer: align(center)[ #context here().page(). ],
 )
+
 #set heading(numbering: "1.")
 #show heading: set align(center)
 #show heading: smallcaps
 
 #set text(size: 14pt)
-#set par(justify: true)
+#set par(
+  first-line-indent: 1em,
+  justify: true,
+)
 
 #show link: set text(fill: blue, weight: 700)
 #show link: underline
@@ -33,15 +31,34 @@
 #show title: set align(center)
 #show title: set block(below: 1.2em)
 
+#show "Langium": _ => box(
+  image(
+    "res/langium.png",
+    height: 0.7em,
+  ),
+  baseline: 20%,
+)
+
+#show "PromiseLang": name => box[
+  #box(image(
+    "res/logo.svg",
+    height: 0.7em,
+  ))
+  #name
+]
+
+
 #title()
 
 #grid(
   columns: (1fr, 1fr),
+  
   align(center)[
     Bácskai Kristóf \
     BME MIT FTSRG \
     #link("mailto:kristof.bacskai03@gmail.com")
   ],
+  
   align(center)[
     Zavada Ármin Zsolt \
     BME MIT FTSRG \
@@ -49,15 +66,9 @@
   ],
 )
 
-#abstract
+#include "abstract.typ"
 
-#ctx
-
-#motivation
-
-#languageDesign
-
-#verification
-
-/ Term: description `asdt` "double"
-  { let x = 1; x + 2 }
+#include "context.typ"
+#include "motivation.typ"
+#include "solution.typ"
+#include "conclusion.typ"

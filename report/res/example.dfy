@@ -1,0 +1,1 @@
+type OddInt = x: int | x % 2 == 1 witness *
