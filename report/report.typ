@@ -38,7 +38,33 @@
 
 #show raw: set text(font: "Fira Code")
 
-/* 
+// #show figure.where(kind: image): fig => {
+//   if (fig.body.func() == image and type(fig.body.source) == str and fig.body.source.ends-with(".svg")) {
+//     figure(
+//       fig.body,
+
+// supplement: text("Listing"),
+// kind: "listing",
+
+//       numbering: fig.numbering,
+//       placement: fig.placement,
+//       caption: fig.caption,
+//     )
+//   } else {
+//     fig
+//   }
+// }
+
+// #counter(
+//   figure.where(kind: "listing"),
+// ).update(0)
+
+// #counter(
+//   figure.where(kind: image),
+// ).update(0)
+
+
+/*
 #show "Langium": _ => box(
   image(
     "res/langium.png",
@@ -84,3 +110,6 @@
 #include "motivation.typ"
 #include "solution.typ"
 #include "conclusion.typ"
+
+
+

@@ -16,11 +16,17 @@ For a milder example the, Dafny can be seen in @codeExampleDafny, but it still h
     A function returning the next odd integer in the Lean language.
     A postcondition describes the result's relation to the input.
   ],
+  
+  kind: "listing",
+  supplement: [Listing],
 ) <codeExampleLean>
 
 #figure(
   image("res/dafny.svg"),
   caption: [ An odd integer type declared in the Dafny language. ],
+  
+  kind: "listing",
+  supplement: [Listing],
 ) <codeExampleDafny>
 
 These languages can prove many useful mathematical theorems, however this is precisely what makes them unappealing for the average developer.
