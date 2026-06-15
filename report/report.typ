@@ -12,7 +12,7 @@
 #set page(
   paper: "a4",
   header: align(right)[ #context document.title ],
-  footer: align(center)[ #context here().page(). ],
+  numbering: "1.",
 )
 
 #set heading(numbering: "1.")
@@ -28,9 +28,17 @@
 #show link: set text(fill: blue, weight: 700)
 #show link: underline
 
+#show ref: set text(red)
+#show footnote: set text(black)
+
 #show title: set align(center)
 #show title: set block(below: 1.2em)
 
+#set terms(separator: [: ])
+
+#show raw: set text(font: "Fira Code")
+
+/* 
 #show "Langium": _ => box(
   image(
     "res/langium.png",
@@ -39,14 +47,18 @@
   baseline: 20%,
 )
 
-#show "PromiseLang": name => box[
+#show "PromiseLang": _ => box[
   #box(image(
     "res/logo.svg",
     height: 0.7em,
   ))
-  #name
-]
+  `PromiseLang`
+] */
 
+#show "PromiseLang": _ => `PromiseLang`
+#show "Langium": _ => `Langium`
+#show "Dafny": _ => `Dafny`
+#show "Lean": _ => `Lean`
 
 #title()
 
