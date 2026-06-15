@@ -1,5 +1,5 @@
 #block(inset: (left: 2em, right: 2em, top: 1em))[
-  #set heading(numbering: none)
+  #set heading(numbering: none, outlined: false)
   #show heading: set align(center)
   
   = Abstract

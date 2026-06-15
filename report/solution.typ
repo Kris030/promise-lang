@@ -10,27 +10,33 @@ However they are often too unfamiliar or hard for everyday tasks, because they a
 For example the Lean language reads very different from popular languages as seen in @codeExampleLean.
 For a milder example the, Dafny can be seen in @codeExampleDafny, but it still has an unusual `witness` clause.
 
-#figure(
-  image("res/lean.svg"),
-  caption: [
-    A function returning the next odd integer in the Lean language.
-    A postcondition describes the result's relation to the input.
-  ],
+#grid(
+  gutter: 3em,
   
-  kind: "listing",
-  supplement: [Listing],
-) <codeExampleLean>
-
-#figure(
-  image("res/dafny.svg"),
-  caption: [ An odd integer type declared in the Dafny language. ],
+  [#figure(
+    kind: "listing",
+    image("res/lean.svg"),
+    caption: [
+      A function returning the next odd integer in the Lean language.
+      A postcondition describes the result's relation to the input.
+    ],
+  ) <codeExampleLean>],
   
-  kind: "listing",
-  supplement: [Listing],
-) <codeExampleDafny>
+  [#figure(
+    kind: "listing",
+    image("res/dafny.svg"),
+    caption: [ An odd integer type declared in the Dafny language. ],
+  ) <codeExampleDafny>],
+)
 
 These languages can prove many useful mathematical theorems, however this is precisely what makes them unappealing for the average developer.
 Reducing their expressive power could make them more accessible and this is the route PromiseLang aims to take.
 
 #include "language-design.typ"
 #include "verification.typ"
+
+== Implementation
+
+PromiseLang is built using #link("https://langium.org/")[#box(image("res/langium.png", height: 0.7em), baseline: 20%)] for ease of development.
+Langium provides an easy way to create grammars, solve cross-references in the language and it also automatically generates an LSP server and a VSCode extension for the language. Though not completely implemented yet, promises are translated to #link("https://smt-lib.org/")[SMT-LIB] expressions and passed to a #link("https://github.com/z3prover/z3")[Z3] backend #footnote[Because SMT-LIB is used, the backend can freely be changed.].
+

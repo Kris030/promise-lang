@@ -16,19 +16,15 @@ As shown @codeExampleDivChecked even if the function branches on `b` being `0` t
   align: horizon,
   
   [#figure(
+    kind: "listing",
     image("res/divNo0Check.svg"),
     caption: [An function that can cause a division by zero.],
-    
-    kind: "listing",
-    supplement: [Listing],
   ) <codeExampleDivNo0Check>],
   
   [#figure(
+    kind: "listing",
     image("res/div0Checked.svg"),
     caption: [The divide-by-zero has been evaded, but what should the else branch do?],
-    
-    kind: "listing",
-    supplement: [Listing],
   ) <codeExampleDivChecked>],
 )
 
@@ -49,28 +45,22 @@ The subject of the promise is the value or variable on which it is enforced.
   align: horizon,
   
   [#figure(
+    kind: "listing",
     image("res/divVPInlay.svg"),
     caption: [The VSCode extension shows the verification points.],
-    
-    kind: "listing",
-    supplement: [Listing],
   ) <codeExampleDivVPInlay>],
   
   [#figure(
+    kind: "listing",
     image("res/divFixed.svg"),
     caption: [An anonymous promise is attached to `b`.],
-    
-    kind: "listing",
-    supplement: [Listing],
   ) <codeExampleDivFixed>],
 )
 
 #figure(
+  kind: "listing",
   image("res/divNamedPromise.svg"),
   caption: [A named promise is created and is attached to `b`.],
-  
-  kind: "listing",
-  supplement: [Listing],
 ) <codeExampleNamedPromise>
 
 Named promises (@codeExampleNamedPromise) are useful when the promise is complicated or is used multiple times.
@@ -92,27 +82,36 @@ Other examples where promises could be useful are shown in #{
   align: horizon,
   
   [#figure(
-    image("res/range.svg"),
     kind: "listing",
-    supplement: [Listing],
+    image("res/range.svg"),
     caption: [A range type where the end of the range has to be greater that the start.],
   )<codeExampleRange>],
   
   [#figure(
-    image("res/betweenPromise.svg"),
     kind: "listing",
-    supplement: [Listing],
+    image("res/betweenPromise.svg"),
     caption: [A promise requiring an integer being included in a range.],
   )<codeExamplBetweenPromise>],
   
   grid.cell(colspan: 2)[#figure(
-    image("res/sqrtf.svg"),
     kind: "listing",
-    supplement: [Listing],
+    image("res/sqrtf.svg"),
     caption: [A square root function requiring the argument to be nonnegative and guaranteeing the output's square being the argument.],
   )<codeExamplBetweenPromise>],
 )
 
 #[] <afterListings>
 
+=== Interaction With Control Flow
 
+If the program accepts user input, there is no way to prove contracts on its value.
+This is where control flow comes to the rescue, as it can be used to branch on a a logical expression (or a promise check) and in the succeeding direction the expression can be assumed to be true as illustrated by a more complex example in @codeExampleBranchOnInput.
+
+#figure(
+  kind: "listing",
+  image("res/branchInput.svg"),
+  caption: [
+    In the positive branch of an if statement, the condition can be assumed to be true.
+    A succint way of checking promises is the promise check syntax which effectively just executes the promise body: `#<expr>?promise(args)`.
+  ],
+) <codeExampleBranchOnInput>

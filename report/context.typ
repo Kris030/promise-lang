@@ -1,5 +1,4 @@
 = Context <ctx>
-\
 
 A growing set of problems are solved with software.
 The amount of software being developed is large and keeps growing.

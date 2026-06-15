@@ -21,12 +21,19 @@
 
 #set text(size: 14pt)
 #set par(
-  first-line-indent: 1em,
+  // first-line-indent: 1em,
   justify: true,
 )
 
 #show link: set text(fill: blue, weight: 700)
 #show link: underline
+
+#show link: l => [
+  #l
+  #if type(l.dest) == str and not l.dest.starts-with("mailto:") {
+    footnote[#l.dest]
+  }
+]
 
 #show ref: set text(red)
 #show footnote: set text(black)
@@ -38,53 +45,18 @@
 
 #show raw: set text(font: "Fira Code")
 
-// #show figure.where(kind: image): fig => {
-//   if (fig.body.func() == image and type(fig.body.source) == str and fig.body.source.ends-with(".svg")) {
-//     figure(
-//       fig.body,
-
-// supplement: text("Listing"),
-// kind: "listing",
-
-//       numbering: fig.numbering,
-//       placement: fig.placement,
-//       caption: fig.caption,
-//     )
-//   } else {
-//     fig
-//   }
-// }
-
-// #counter(
-//   figure.where(kind: "listing"),
-// ).update(0)
-
-// #counter(
-//   figure.where(kind: image),
-// ).update(0)
-
-
-/*
-#show "Langium": _ => box(
-  image(
-    "res/langium.png",
-    height: 0.7em,
-  ),
-  baseline: 20%,
+#show figure.where(kind: "listing"): set figure(
+  supplement: text("Listing", fill: red),
+  numbering: (.., n) => text(str(n), fill: red),
 )
 
-#show "PromiseLang": _ => box[
-  #box(image(
-    "res/logo.svg",
-    height: 0.7em,
-  ))
-  `PromiseLang`
-] */
-
-#show "PromiseLang": _ => `PromiseLang`
-#show "Langium": _ => `Langium`
-#show "Dafny": _ => `Dafny`
-#show "Lean": _ => `Lean`
+#show "PromiseLang": `PromiseLang`
+#show "SMT-LIB": `SMT-LIB`
+#show "Langium": `Langium`
+#show "VSCode": `VSCode`
+#show "Dafny": `Dafny`
+#show "Lean": `Lean`
+#show "Z3": `Z3`
 
 #title()
 
@@ -109,7 +81,5 @@
 #include "context.typ"
 #include "motivation.typ"
 #include "solution.typ"
+#include "next-steps.typ"
 #include "conclusion.typ"
-
-
-
