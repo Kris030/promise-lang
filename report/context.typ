@@ -1,8 +1,8 @@
 = Context <ctx>
 
 A growing set of problems are solved with software.
-The amount of software being developed is large and keeps growing.
-The advent of AI assisted programming further accelerates the amount of software written, but with even less supervision than before.
+The amount of software being developed is large and continues to grow.
+The advent of AI assisted programming further accelerates the amount of software written, often with even less supervision than before.
 
 #let dfig = [
   #figure(

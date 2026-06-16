@@ -7,8 +7,8 @@ However a language's simplicity doesn't eliminate the possibility of logical err
 In @codeExampleDivNo0Check it can be seen that this simple function is either incorrect or assumes it will never be called with `b=0`.
 In the former case it is obvious that this is an issue to be fixed.
 The second case could be either an optimization or the programmer didn't find it necessary to check this, as they deemed the function being called with `b=0` unlikely (essentially being "lazy").
-This second case is dangereous, as can be seen from the #link("https://en.wikipedia.org/wiki/Null_pointer#History")["Billion Dollar Mistake"] of `null` references going unchecked #nullCheckFootnote.
-As shown @codeExampleDivChecked even if the function branches on `b` being `0` the problems shifts as now it has to somehow signal that something went wrong either with some in-band value or some control flow structure (usually exceptions).
+This second case is dangerous, as can be seen from the #link("https://en.wikipedia.org/wiki/Null_pointer#History")["Billion Dollar Mistake"] of `null` references going unchecked #nullCheckFootnote.
+As shown @codeExampleDivChecked even if the function branches on `b` being `0` the problem shifts as now it has to somehow signal that something went wrong either with some in-band value or some control flow structure (usually exceptions).
 
 #grid(
   columns: (1fr, 1fr),
@@ -18,13 +18,13 @@ As shown @codeExampleDivChecked even if the function branches on `b` being `0` t
   [#figure(
     kind: "listing",
     image("res/divNo0Check.svg"),
-    caption: [An function that can cause a division by zero.],
+    caption: [A function that can cause a division by zero.],
   ) <codeExampleDivNo0Check>],
   
   [#figure(
     kind: "listing",
     image("res/div0Checked.svg"),
-    caption: [The divide-by-zero has been evaded, but what should the else branch do?],
+    caption: [The divide-by-zero has been avoided, but what should the else branch do?],
   ) <codeExampleDivChecked>],
 )
 
@@ -33,7 +33,7 @@ A contract can ensure that the function is never called with invalid values.
 Most languages that support contracts opt to attach contracts to functions.
 This however is where PromiseLang diverges, as its contracts are placed on variables' (function parameters are considered variables as well) and intermediate values' types.
 In PromiseLang contracts are called promises, hence the name.
-@codeExampleDivVPInlay shows that the compiler (invoked by the LSP server running in a VSCode extension) creates promises on expression where needed (in this case the `/` operator's right operand).
+@codeExampleDivVPInlay shows that the compiler (invoked by the LSP server running in a VS Code extension) creates promises on expression where needed (in this case the `/` operator's right operand).
 These points are called verification points.
 Based on the compiler's support the issue can now be found (an error is emitted) and in @codeExampleDivFixed it is shown how an anonymous promise can be placed on the `b` parameter.
 Syntactically anonymous promises are attached to types in the following manner: `T#{ pred($) }` where `T` is the type, `pred` is a predicate (can be an expression, not just a function call) and `$` is the subject of the promise.
@@ -47,7 +47,7 @@ The subject of the promise is the value or variable on which it is enforced.
   [#figure(
     kind: "listing",
     image("res/divVPInlay.svg"),
-    caption: [The VSCode extension shows the verification points.],
+    caption: [The VS Code extension shows the verification points.],
   ) <codeExampleDivVPInlay>],
   
   [#figure(

@@ -1,7 +1,7 @@
 == Language Design <langdesign>
 
 PromiseLang's design goal is: try to create an ergonomic and easy-to-understand implementation of contracts in a general purpose imperative language.
-Therefore the language is as simple as possible in all other aspects.
+Therefore, the language is kept as simple as possible in all other aspects.
 Syntactically it is a `C`-like language, with similarity to `Rust` and other modern imperative languages, as can be seen from the `Hello World!` program in @codeExampleHelloWorld.
 
 #figure(
@@ -10,7 +10,7 @@ Syntactically it is a `C`-like language, with similarity to `Rust` and other mod
   caption: [Hello World in PromiseLang.],
 ) <codeExampleHelloWorld>
 
-Notably, the language does not support generics, inheritance, lambdas, concurrency, paralellism, references, or pointers.
+Notably, the language does not support generics, inheritance, lambdas, concurrency, parallelism, references, or pointers.
 As the body of contracts has to be pure (i.e. has no side effects) the language keeps track of effectfulness using a simple system of colored functions: there are a few builtin functions marked as effectful (these are the only sources of side effects possible in the language) and this property is forcefully propagated up the call hierarchy at compile time.
 This purity is needed so that contracts can only get invalidated at known points.
 

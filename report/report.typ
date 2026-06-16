@@ -54,7 +54,7 @@
 #show "PromiseLang": `PromiseLang`
 #show "SMT-LIB": `SMT-LIB`
 #show "Langium": `Langium`
-#show "VSCode": `VSCode`
+#show "VS Code": `VS Code`
 #show "Dafny": `Dafny`
 #show "Lean": `Lean`
 #show "Z3": `Z3`
@@ -85,9 +85,5 @@
 #include "next-steps.typ"
 #include "conclusion.typ"
 
+// #pagebreak()
 // #outline()
-
-// #outline(
-//   title: [List of Figures],
-//   target: figure,
-// )

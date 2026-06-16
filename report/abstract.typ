@@ -5,9 +5,9 @@
   = Abstract
   \
   
-  Formal verification of software has proved being invaluable in modern critical systems.
+  Formal verification of software has proved to be invaluable in modern critical systems.
   However it has not reached wide-scale adoption in everyday software development.
   This can mostly be attributed to existing tooling being too difficult or domain specific for developers.
-  This paper proposes a programming language feature that aims to lower the barrier of entry for using formal verification in software development.
+  This paper proposes a programming language feature that aims to lower the barrier of entry to using formal verification in software development.
   A prototype implementation called PromiseLang is showcased which is being developed to show the feasibility and practicality of the approach.
 ]
