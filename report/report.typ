@@ -29,9 +29,16 @@
 #show link: set text(fill: blue, weight: 700)
 #show link: underline
 
+// if links have a custom body or are emails, add a footnote for the url
 #show link: l => [
   #l
-  #if type(l.dest) == str and not l.dest.starts-with("mailto:") {
+  #if (
+    type(l.dest) == str
+      and not l.dest.starts-with("mailto:")
+      and not (
+        type(l.body) == content and l.body.has("text") and type(l.body.text) == str and (l.body.text == l.dest)
+      )
+  ) {
     footnote[#l.dest]
   }
 ]
@@ -83,7 +90,7 @@
 #include "motivation.typ"
 #include "solution.typ"
 #include "next-steps.typ"
-#include "conclusion.typ"
+#include "summary.typ"
 
 // #pagebreak()
 // #outline()
