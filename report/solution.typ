@@ -1,4 +1,4 @@
-= Solution
+= Solution <solution>
 
 As discussed before, the problems to be solved are integration and learning curve.
 On the former issue, many projects have reached success by creating languages that natively support verification techniques, mostly contracts.

@@ -1,4 +1,4 @@
-= Motivation <mtv>
+= Motivation <motivation>
 
 Mistakes are best caught early, as the later they are identified, the more costly they are to fix.
 For software, the earlies possible moment a mistake can get caught is when the code is getting written.

@@ -1,4 +1,4 @@
-= Next Steps
+= Next Steps <next-steps>
 
 PromiseLang is still under development, verification of promises is not yet fully implemented.
 After finishing the implementation an evaluation should take place in order to assess the approach's effectiveness.

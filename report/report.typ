@@ -18,6 +18,7 @@
 #set heading(numbering: "1.")
 #show heading: set align(center)
 #show heading: smallcaps
+// #show heading.where(level: 1): set heading(supplement: [Chapter])
 
 #set text(size: 14pt)
 #set par(
@@ -35,7 +36,7 @@
   }
 ]
 
-#show ref: set text(red)
+// #show ref: set text(red)
 #show footnote: set text(black)
 
 #show title: set align(center)
@@ -45,10 +46,10 @@
 
 #show raw: set text(font: "Fira Code")
 
-#show figure.where(kind: "listing"): set figure(
-  supplement: text("Listing", fill: red),
-  numbering: (.., n) => text(str(n), fill: red),
-)
+#show figure.where(kind: "listing"): set figure(supplement: text("Listing" /* , fill: red */))
+// #show figure.where(kind: image): set figure(supplement: text("Figure", fill: red))
+
+#show figure: set figure(numbering: (.., n) => text(str(n) /* , fill: red */))
 
 #show "PromiseLang": `PromiseLang`
 #show "SMT-LIB": `SMT-LIB`
@@ -83,3 +84,10 @@
 #include "solution.typ"
 #include "next-steps.typ"
 #include "conclusion.typ"
+
+// #outline()
+
+// #outline(
+//   title: [List of Figures],
+//   target: figure,
+// )
