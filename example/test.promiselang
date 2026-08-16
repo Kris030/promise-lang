@@ -27,24 +27,24 @@ fn mulvec(a: f32, b: Vec2,) -> Vec2 {
     return Vec2 { x: a * b.x, y: a * b.y };
 }
 
-fn mul(a: f32, b: f32) -> f32 {
+fn mul(a: f32, b: f32) -> (f32) {
     return a * b;
 }
 
-fn input() -> u8 {
-    return 0u8;
+fn input() -> usize {
+    return 0usize;
 }
 
-promise () -> u8 funcPromise() => true;
+promise (() -> u8) funcPromise => true;
 
-fn main(argc: usize, argv: [char; 123]) {
+fn main(args: [char], c: i32) {
     let foo: i32#positive1#between(1u8, 2u8)#{ $ > 10 } = 1;
 
-    let bar: bool = array_size(rz"'0'") == 0usize;
+    let bar = array_size(rz"'0'") == 0usize;
     let baz: Vec2 = mulvec(3.14, Vec2 { x: 1.2, y: 3.4, }, );
 
-    let bazz: f32 = mul(3.14, 0.2);
-    let baza: f32 = mul(123.222, .1);
+    let bazz: f32 = mul(3.14, 0.2); _ = bazz;
+    let baza: f32 = mul(123.222, .1); _ = baza;
 
     foo = 2;
     // saasasdsad = 2 & aa;
@@ -59,10 +59,10 @@ fn main(argc: usize, argv: [char; 123]) {
             1u8,
         ];
 
-    let str = "12345";
+    let str = "12345"; _ = str;
 
     // positive1(foo) && positive2(foo)
-    if (#foo?positive1?positive2) {
+    if (#c?positive1?positive2) {
         
     } else if (baz.x) {
         
@@ -72,10 +72,12 @@ fn main(argc: usize, argv: [char; 123]) {
         
     }
 
-    let x: i128 = 1i128;
+    let x: i128 = 1i128; _ = x;
+
+    let a = ~1; _ = a;
 
     loop {
-        if (1 * foo == 1 / 3) {
+        if ((~1) * foo == 1 / 3) {
             return;
         }
     }
@@ -86,9 +88,10 @@ fn main(argc: usize, argv: [char; 123]) {
 
     let i: usize = 0usize;
     let b: bool = i < array_size(arr);
+    _ = b;
 
     while (i < array_size(arr)) {
-        arr[i] = cast(argv[i - 1usize], u8);
+        arr[i] = cast(args[i - 1usize], u8);
         i = i + 1usize;
     }
 }
@@ -107,8 +110,8 @@ fn div(a: Vec2, b: f32) -> Vec2 {
 // verification point: function call, operator, assignment
 //
 // for loops: just in, in, out, never in
-fn asd() {
-    let v = Vec2 { x: 123.0, y: 321.0 };
+eff fn asd() {
+    let v: Vec2 = Vec2 { x: 123.0, y: 321.0 };
     let a = cast(input(), f32);
 
     if (#a?notEq(0.0)) {
@@ -131,61 +134,58 @@ fn asd() {
         i = i + 1usize;
     }
 
-    let x: () -> u8 = input;
-    let h: (Vec2, f32#notEq(0.0)) -> Vec2 = div;
+    let x: (eff () -> usize) = input;
+    let h: ((Vec2, f32#notEq(0.0)) -> Vec2) = div; _ = h;
 
-    let z = x();
-    let u = div(v, .1);
-    
+    let z = x(); _ = z;
+    let u = div(v, .1); _ = u;
 }
 
 /**
 * asd
 */
-struct Vec {
+struct Vec1024 {
     buffer: [u8; 1024],
     count: usize,
 }
 
 fn f() {
-    let buffer: [u8; 1024] = [1u8, 0u8 repeat to fill 1024];
+    let buffer: [u8; 1024] = [1u8, 0u8 repeat to fill 1024]; _ = buffer;
 
-    let t = [unit {} repeat to fill array_size(type Vec::buffer)];
+    let t = [unit {} repeat to fill array_size(type Vec1024::buffer)];
 
-    let arr = Vec {
+    let arr = Vec1024 {
         count: 0usize,
-        buffer: [1u8, 0u8 repeat array_size(type Vec::buffer) - 1usize],
+        buffer: [1u8, 0u8 repeat array_size(type Vec1024::buffer) - 1usize],
     };
 
     let i: i32 = +-~0;
 
     if (i % 2 == 0) {
-        let x = i;
-        let x = 1;
+        let x = i; _ = x;
+        let x = 1; _ = x;
     }
 
-    let v = 1usize;
-    let v = 'a';
+    let v = 1usize; _ = v;
+    let v = 'a'; _ = v;
 
     // TODO: shadowing
 
-    let x = array_size(t);
-    let x = array_size(type Vec::buffer);
+    let x = array_size(t); _ = x;
+    let x = array_size(type Vec1024::buffer); _ = x;
 
-    let x = array_size(arr::buffer);
+    let x = array_size(arr::buffer); _ = x;
     //
 
     let b = true;
+    _ = b;
 
     fn valami() {
-        let a: Loop1 = Loop1 { b: Loop2 { a: Loop3 { a: [] } } };
+        let a = Loop1 { b: Loop2 { a: Loop3 { a: [] } } };
+        _ = a;
         // let x = 1 / 0;
         return unit {};
     }
-}
-
-fn printChr(c: char) {
-
 }
 
 struct Range {
@@ -198,18 +198,29 @@ struct Line {
     end: Vec2#{ $.x == start.x },
 }
 
-fn printChrs(
+eff fn printChrs(
     a: [char; 1024],
     len: usize#{ $ < array_size(a) }
 ) {
-    let a: Range = Range { s: 1usize, e: 2usize, };
+    let r = Range { s: 1usize, e: 2usize, };
 
-    a.e = 0usize;
+    r.e = 0usize;
+
+    let i = 0usize;
+    while (i < len) {
+        printChr(a[i]);
+        i = i + 1usize;
+    }
 }
 
-fn ff(parr: [u8#{ $ > 1u8 }; 1]) {
+fn aa(b: u8) {
+    _ = b;
+}
+
+eff fn ff(parr: [u8#{ $ > 1u8 }; 1]) {
     let f: f32#notEq(0f32) = 0f32;
     f = 1f32;
+    _ = f;
 
     _ = div(Vec2 { x: 1f32, y: 2f32 }, 1f32);
 
@@ -217,8 +228,18 @@ fn ff(parr: [u8#{ $ > 1u8 }; 1]) {
     arr = [ 1u8 ];
 
     parr = [ 1u8 ];
+
+
+    let a: [i32] = [1, 2]; _ = a;
+    let a: [i32; 1] = [1]; _ = a;
+    let a: [u8] = fsRead(9u32, 1usize); _ = a;
+
+    printLn("Hello World!");
+
+    let f = powf(1.0, 2.0); _ = f;
 }
 
-// TODO: [<T>] runtime-sized array type:
-// let a: [u8] = dynarray(n);
-// a[idx < dynarray_size(a)] = val;
+// TODO: [<T>] runtime-sized array type: (can't be resized after creation)
+// let a: [u8] = [0, 1, 2, 3];
+// a[idx < array_size(a)] = val;
+

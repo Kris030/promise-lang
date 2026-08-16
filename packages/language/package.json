@@ -31,6 +31,8 @@
         "build": "echo 'No build step'",
         "build:clean": "npm run clean && npm run build",
         "langium:generate": "langium generate",
+        "convert-html-railroad-to-pdf": "pandoc src/generated/grammar-railroad.html -o src/generated/grammar-railroad.pdf",
+        "generate-topo-order": "node ../cli/bin/cli.js get-rules-topo -f \"`ls src/generated/grammar-railroad`\" src/generated/grammar-railroad-order.txt",
         "langium:watch": "langium generate --watch"
     },
     "dependencies": {

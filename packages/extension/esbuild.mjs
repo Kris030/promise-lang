@@ -38,7 +38,10 @@ const ctx = await esbuild.context({
     outExtension: {
         '.js': '.cjs'
     },
-    loader: { '.ts': 'ts' },
+    loader: {
+        '.ts': 'ts',
+        '.promiselang': 'text',
+    },
     external: ['vscode'],
     platform: 'node',
     sourcemap: !minify,

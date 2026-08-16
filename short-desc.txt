@@ -1,0 +1,1 @@
+Az önálló laboratórium célja olyan programozási nyelvi elemek kifejlesztése amik a formális verifikáció általános elterjedését hivatottak elősegíteni a hétköznapi szoftverfejlesztésben. A félév során egy programozási nyelv fejlesztésével foglalkoztam amelyben egyszerű módon lehet megszorításokat megfogalmazni egy programban.

@@ -1,0 +1,38 @@
+
+fn strLen(str: [char]) -> usize#{ $ == array_size(str) } {
+    return array_size(str);
+}
+
+fn strCat(str1: [char], str2: [char]) -> 
+    [char]
+        #{ array_size($) == array_size(str1) + array_size(str2) }
+        // #{ forall i < array_size(str1): $[i] == str1[i] }
+        // #{ forall i < array_size(str2): $[i + array_size(str1)] == str2[i] }
+
+        // TODO: [T]#{ $idx }
+        // [char#{ $[$idx] == str1[$idx] }
+        //      #{ $[$idx + array_size(str1)] == str2[$idx] }]
+    native;
+
+eff fn printChr(c: char) native;
+
+eff fn print(c: [char]) native;
+eff fn printLn(c: [char]) native;
+
+eff fn fsOpen(path: [char], mode: u32) -> i32 native;
+eff fn fsClose(fileHandle: u32) native;
+eff fn fsRead(fileHandle: u32, len: usize) -> [u8] native;
+eff fn fsWrite(fileHandle: u32, data: [u8]) -> usize native;
+
+fn sqrtf(v: f32#{ $ >= 0f32 }) -> f32#{ $ * $ == v } native;
+fn sqrtd(v: f64#{ $ >= 0f64 }) -> f64#{ $ * $ == v } native;
+
+promise bool implies(a: bool, b: bool) => $ == (!a || b);
+
+fn powf(v: f32, e: f32) -> f32#{ implies(v > 1f32 && e > 1f32, $ > v) } native;
+fn powd(v: f64, e: f64) -> f64#{ implies(v > 1f64 && e > 1f64, $ > v) } native;
+
+fn absf(x: f32) -> f32#{ $ > 0f32 } native;
+fn absd(x: f64) -> f64#{ $ > 0f64 } native;
+
+eff fn shell(cmd: [char]) -> [char] native;

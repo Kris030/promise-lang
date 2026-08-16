@@ -6,6 +6,7 @@ import { PromiseLangSemanticTokenProvider } from './semantic-token-provider.js';
 import { UncachedVerificationService, VerificationService } from './verify.js';
 import { PromiseLangInlayHintProvider } from './inlay-hint-provider.js';
 import { PromiseLangNodeKindProvider } from './node-kind-provider.js';
+import { PromiseLangScopeComputation } from './scope-computation.js';
 import { PromiseLangSignatureHelper } from './signature-provider.js';
 import { PromiseLangWorkspaceManager } from './workspacemanager.js';
 import { ConstEvaluator, UncachedConstEvaluator } from './eval.js';
@@ -25,6 +26,7 @@ export type PromiseLangAddedServices = {
     },
 
     references: {
+        ScopeComputation: PromiseLangScopeComputation,
         ScopeProvider: PromiseLangScopeProvider,
     },
 
@@ -47,6 +49,7 @@ export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServic
         Validator: services => new PromiseLangValidator(services),
     },
     references: {
+        ScopeComputation: services => new PromiseLangScopeComputation(services),
         ScopeProvider: services => new PromiseLangScopeProvider(services),
     },
 

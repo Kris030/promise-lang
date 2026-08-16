@@ -7,8 +7,15 @@
             "fileExtensions": [ ".promiselang", ".pl" ],
             "textMate": {
                 "out": "syntaxes/promise-lang.tmLanguage.json"
+            },
+            "railroad": {
+                "out": "src/generated/grammar-railroad",
+                "mode": "svg"
             }
         }
     ],
-    "out": "src/generated"
+    "out": "src/generated",
+    "validation": {
+        "types": "strict"
+    }
 }

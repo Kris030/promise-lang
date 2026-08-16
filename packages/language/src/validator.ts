@@ -4,6 +4,7 @@ import type { PromiseLangAstType } from './generated/ast.js';
 import * as ast from './generated/ast.js';
 import { BuiltinTypeNames } from './builtins.js';
 import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
+import { builtinsURI } from './workspacemanager.js';
 
 export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.Validator;
@@ -29,8 +30,11 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateAssignmentType,
         ],
         FunctionDefinition: [
+            validator.validateNoNativeFunctionsOutsideBuiltins,
+            validator.validateNoEffectfulCallInPureContext,
             validator.validateFunctionHasReturn,
             validator.validateNoDeclDuplication,
+            validator.validateNoUnusedVariables,
         ],
         ReturnStmt: [
             validator.validateReturnType,
@@ -40,6 +44,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateVariableDeclarationType,
         ],
         NamedPromiseDeclaration: [
+            validator.validateNoEffectfulCallInPureContext,
             validator.validatePromiseExprIsBool,
             validator.validateNoDeclDuplication,
         ],
@@ -53,6 +58,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateNamedPromiseAttachmentArgs
         ],
         AnonymPromiseAttachment: [
+            validator.validateNoEffectfulCallInPureContext,
             validator.validatePromiseExprIsBool,
         ]
     };
@@ -101,7 +107,7 @@ export class PromiseLangValidator {
 
                 // resolve array members too, if not 0 sized
                 while (isArrayTy(ty)) {
-                    if (ty.size > 0)
+                    if ((ty.size ?? 1) > 0)
                         ty = ty.elem;
                     else
                         break;
@@ -188,7 +194,10 @@ export class PromiseLangValidator {
     }
 
     validateFunctionHasReturn(func: ast.FunctionDefinition, accept: ValidationAcceptor): void {
-        const retT = this.services.TypeService.getFunctionType(func).ret;
+        if (func.stmts === 'native')
+            return;
+
+        const retT = this.services.TypeService.getCallableType(func).ret;
         if (typesCompatible(retT, this.services.TypeService.builtins.all.unit))
             return;
 
@@ -202,7 +211,7 @@ export class PromiseLangValidator {
             return;
 
         const retTy = ret.expr ? this.services.TypeService.getExpressionType(ret.expr) : this.services.TypeService.builtins.all.unit;
-        const funcRetTy = this.services.TypeService.getFunctionType(func).ret;
+        const funcRetTy = this.services.TypeService.getCallableType(func).ret;
 
         if (!typesCompatible(funcRetTy, retTy))
             accept('error', `function has return type ${typeToString(funcRetTy)}, not ${typeToString(retTy)}`, { node: ret });
@@ -247,7 +256,7 @@ export class PromiseLangValidator {
             const cTy = this.services.TypeService.getExpressionType(call.args[i]!);
             const fTy = ft.params[i]!;
 
-            if (!typesCompatible(cTy, fTy)) {
+            if (!typesCompatible(fTy, cTy)) {
                 accept(
                     'error',
                     `invalid argument type ${typeToString(cTy)}, should be ${typeToString(fTy)}`,
@@ -284,7 +293,12 @@ export class PromiseLangValidator {
     }
 
     validateUnusedReturn(es: ast.ExpressionStmt, accept: ValidationAcceptor) {
-        if (!es.discardReturn && !this.services.TypeService.isPrimitiveType(this.services.TypeService.getExpressionType(es.expr), 'unit')) {
+        if (es.discardReturn)
+            return;
+
+        const t = this.services.TypeService.getExpressionType(es.expr);
+
+        if (!isErrorTy(t) && !this.services.TypeService.isPrimitiveType(t, 'unit')) {
             accept('warning', 'unused return value', { node: es });
         }
     }
@@ -295,7 +309,7 @@ export class PromiseLangValidator {
         }
 
         const l1 = a.args.length;
-        const l2 = a.promise.ref.args.length;
+        const l2 = a.promise.ref.parameters.length;
 
         if (l1 !== l2) {
             accept('error', `number of promise arguments (${l1}) doesn't match declaration (${l2})`, { node: a });
@@ -303,7 +317,7 @@ export class PromiseLangValidator {
 
         const l = Math.min(l1, l2);
         for (let i = 0; i < l; i++) {
-            const t1 = this.services.TypeService.getTySpecType(a.promise.ref.args[i].ty);
+            const t1 = this.services.TypeService.getTySpecType(a.promise.ref.parameters[i].ty);
             const t2 = this.services.TypeService.getExpressionType(a.args[i]);
 
             if (!typesCompatible(t1, t2)) {
@@ -312,6 +326,71 @@ export class PromiseLangValidator {
                     `invalid argument type ${typeToString(t2)}, should be ${typeToString(t1)}`,
                     { node: a.args[i] }
                 );
+            }
+        }
+    }
+
+    validateNoNativeFunctionsOutsideBuiltins(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
+        if (fn.stmts === 'native' && AstUtils.getDocument(fn).uri !== builtinsURI) {
+            accept('error', 'native functions can\'t be declared outside the builtins library', { node: fn });
+        }
+    }
+
+    validateNoEffectfulCallInPureContext(fn: ast.FunctionDefinition | ast.NamedPromiseDeclaration | ast.AnonymPromiseAttachment, accept: ValidationAcceptor) {
+        const func = ast.isFunctionDefinition(fn);
+        if (func && fn.stmts === 'native')
+            return;
+
+        const effectfulCtx = func && fn.effectful;
+
+        let noEffectfulCalls = false;
+        for (const call of AstUtils.streamAllContents(fn)) {
+            if (!ast.isCallExprSuffix(call))
+                continue;
+
+            const t = this.services.TypeService.getExpressionType(call.$container.left);
+            if (!isFunctionTy(t))
+                continue;
+
+            if (!effectfulCtx && t.effectful) {
+                accept('error', 'effectful function called in pure context', { node: call.$container });
+                noEffectfulCalls = true;
+            }
+        }
+
+        if (noEffectfulCalls && func && fn.effectful) {
+            accept('warning', 'pure function declared effectful', { node: fn, keyword: 'eff' });
+        }
+    }
+
+    validateNoUnusedVariables(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
+        if (fn.stmts === 'native')
+            return;
+
+        const paramsUsed = new Map<ast.ParameterDeclaration, boolean>(fn.parameters.map(p => [p, false]));
+        const varsUsed = new Map<ast.VariableDeclaration, boolean>();
+
+        for (const node of AstUtils.streamAllContents(fn)) {
+            if (ast.isVariableDeclaration(node)) {
+                varsUsed.set(node, false);
+            } else if (ast.isElementReferenceExpr(node)) {
+                if (ast.isParameterDeclaration(node.element.ref)) {
+                    paramsUsed.set(node.element.ref, true);
+                } else if (ast.isVariableDeclaration(node.element.ref)) {
+                    varsUsed.set(node.element.ref, true);
+                }
+            }
+        }
+
+        for (const [v, used] of varsUsed.entries()) {
+            if (!used) {
+                accept('warning', 'unused variable', { node: v, property: 'name' });
+            }
+        }
+
+        for (const [v, used] of paramsUsed.entries()) {
+            if (!used) {
+                accept('warning', 'unused parameter', { node: v, property: 'name' });
             }
         }
     }

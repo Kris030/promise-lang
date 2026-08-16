@@ -1,10 +1,9 @@
 import { PromiseLangServices } from "./promise-lang-module.js";
-import { isConstBooleanValue } from "./eval.js";
-import * as ast from './generated/ast.js';
-import { ArrayType } from "./types.js";
-import { VerificationPoint } from "./verify.js";
-import { CstUtils, DocumentSegment } from "langium";
 import { expandToNode, joinToNode } from "langium/generate";
+import { CstUtils, DocumentSegment } from "langium";
+import { isConstBooleanValue } from "./eval.js";
+import { VerificationPoint } from "./verify.js";
+import * as ast from './generated/ast.js';
 
 // public getControlFlowGraph(fn: ast.FunctionDefinition, upTo: VerificationPoint): ControlFlowGraphNode {
 //     const stmts: ControlFlowGraphNode[] = [
@@ -255,6 +254,14 @@ export class UncachedControlFlowService implements ControlFlowService {
     }
 
     public build(fn: ast.FunctionDefinition, upTo?: VerificationPoint): ControlFlowGraph {
+        if (fn.stmts === 'native') {
+            return {
+                blocks: [],
+                entry: -1,
+                exit: -1,
+            };
+        }
+
         if (upTo) {
             if (!(fn.stmts.$cstNode && upTo.point.node.$cstNode)) {
                 throw new Error('no cst...?');
@@ -456,7 +463,7 @@ export class UncachedControlFlowService implements ControlFlowService {
 
         if (ast.isArrayLiteral(expr)) {
             if (expr.repeat) {
-                const repeats = expr.elements.length - (this.services.TypeService.getExpressionType(expr) as ArrayType).size;
+                const repeats = expr.elements.length - expr.elements.length;
 
                 for (let i = repeats; i >= 0; i--) {
                     this.insertExpression(expr.elements[expr.elements.length - 1], block);

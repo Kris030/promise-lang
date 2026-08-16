@@ -36,8 +36,12 @@ IndexExprSuffix returns IndexExprSuffix:
     '[' idx=Expression ']'
 ;
 
-CallExprSuffix returns CallExprSuffix:
+fragment ArgumentExpressionList:
     '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
+;
+
+CallExprSuffix returns CallExprSuffix:
+    ArgumentExpressionList
 ;
 
 // TODO: non-overflowing operators: +?, -?, *?
@@ -70,8 +74,8 @@ ElementReferenceExpr returns ElementReferenceExpr:
     element=[ReferableDecl:ID]
 ;
 
-PromiseSubjectReference returns Expression:
-    {infer PromiseSubjectReference} '$'
+PromiseSubjectReference returns PromiseSubjectReference:
+    {PromiseSubjectReference} '$'
 ;
 
 BooleanLiteral returns BooleanLiteral:
@@ -129,7 +133,7 @@ ArrayLiteral returns ArrayLiteral:
 ;
 
 PrefixUnaryExpr returns PrefixUnaryExpr:
-    op=('!' | '~' | '+' | '-')
+    operator=('!' | '~' | '+' | '-')
     expr=Expression
 ;
 

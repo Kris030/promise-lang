@@ -1,3 +1,5 @@
+import builtinFunctions from '../src/builtins.promiselang';
+
 export type BuiltinSizeTypeNames = typeof builtinSizeTypeNames[number];
 export const builtinSizeTypeNames = [
     'usize',
@@ -48,7 +50,7 @@ const builtinTypes = builtinTypeNames.map(t => `struct ${t};`).join('\n');
 
 export const builtinSource = `
 ${builtinTypes}
-`;
+${builtinFunctions}`;
 
 export type BuiltinNumericTypeNames = typeof builtinNumericTypeNames[number];
 export const builtinNumericTypeNames = [

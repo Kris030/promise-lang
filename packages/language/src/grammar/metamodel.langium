@@ -12,19 +12,22 @@ interface Module extends Element {
 interface Declaration extends NamedElement {
 }
 
-interface NamedPromiseDeclaration extends Declaration {
-    ty: TySpec;
-    args: ParameterDeclaration[];
+interface Callable extends Declaration {
+    parameters: ParameterDeclaration[];
+}
+
+interface NamedPromiseDeclaration extends Callable {
     expr: Expression;
+    ty: TySpec;
 }
 interface VariableDeclaration extends Declaration, Statement {
     ty?: TySpec;
     initial: Expression;
 }
-interface FunctionDefinition extends Declaration {
-    parameters: ParameterDeclaration[];
+interface FunctionDefinition extends Callable {
+    effectful: boolean;
+    stmts: BlockStmt | 'native';
     returnTy?: TySpec;
-    stmts: BlockStmt;
 }
 
 interface StructDeclaration extends Declaration {
@@ -46,10 +49,11 @@ interface TySpec extends Element {
 
 interface ArrayType extends Element {
     elemTy: TySpec;
-    size: Expression;
+    size?: Expression;
 }
 
 interface FunctionType extends Element {
+    effectful: boolean;
     args: TySpec[];
     ret: TySpec;
 }
@@ -142,7 +146,7 @@ interface Expression extends Element {
 }
 
 interface PrefixUnaryExpr extends Expression {
-    op: '!' | '~' | '+' | '-';
+    operator: '!' | '~' | '+' | '-';
     expr: Expression;
 }
 
@@ -154,7 +158,10 @@ interface PromiseCheckExpr extends Expression {
 type ReferableDecl = StructMemberDeclaration |
                      ParameterDeclaration    |
                      VariableDeclaration     |
-                     FunctionDefinition;
+                     Callable;
+
+interface PromiseSubjectReference extends Expression {
+}
 
 interface ElementReferenceExpr extends Expression {
     element: @ReferableDecl;

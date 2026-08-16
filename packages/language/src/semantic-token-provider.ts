@@ -1,7 +1,7 @@
 import { LangiumGrammarSemanticTokenProvider } from "langium/grammar";
-import { AstNode, CstUtils, isLeafCstNode } from "langium";
 import { SemanticTokenTypes } from "vscode-languageserver";
 import { SemanticTokenAcceptor } from "langium/lsp";
+import { AstNode, CstUtils } from "langium";
 import * as ast from './generated/ast.js';
 
 export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticTokenProvider {
@@ -37,7 +37,7 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
             return;
         }
 
-        if (ast.isFunctionDefinition(node) || ast.isNamedPromiseDeclaration(node)) {
+        if (ast.isCallable(node)) {
             acceptor({
                 node,
                 property: 'name',
@@ -51,14 +51,12 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
             if (!node.$cstNode)
                 return;
 
-            const cst = CstUtils.streamCst(node.$cstNode).find(n => isLeafCstNode(n) && n.text === node.operator)
-            if (!cst)
-                return;
-
-            acceptor({
-                cst,
-                type: SemanticTokenTypes.operator,
-            });
+            for (const cst of CstUtils.flattenCst(node.$cstNode).filter(n => n.text === node.operator)) {
+                acceptor({
+                    cst,
+                    type: SemanticTokenTypes.operator,
+                });
+            }
 
             return;
         }
@@ -66,7 +64,24 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
         if (ast.isPrefixUnaryExpr(node)) {
             acceptor({
                 node,
-                property: 'op',
+                property: 'operator',
+                type: SemanticTokenTypes.operator,
+            });
+
+            return;
+        }
+
+        if (ast.isMemberAccessSuffix(node)) {
+            if (!node.$cstNode)
+                return;
+
+            const cst = CstUtils.flattenCst(node.$cstNode).head();
+
+            if (!cst)
+                return;
+
+            acceptor({
+                cst,
                 type: SemanticTokenTypes.operator,
             });
 
@@ -152,12 +167,6 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
         }
 
         if (ast.isPromiseCheckExpr(node)) {
-            acceptor({
-                node,
-                property: 'var',
-                type: ast.isVariableDeclaration(node.var.element.ref) ? SemanticTokenTypes.variable : SemanticTokenTypes.parameter,
-            });
-
             if (!node.$cstNode)
                 return;
 
@@ -217,7 +226,7 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
                 type = SemanticTokenTypes.parameter;
             else if (ast.isVariableDeclaration(node.element.ref))
                 type = SemanticTokenTypes.variable;
-            else if (ast.isFunctionDefinition(node.element.ref))
+            else if (ast.isCallable(node.element.ref))
                 type = SemanticTokenTypes.function;
             else if (ast.isStructMemberDeclaration(node.element.ref))
                 type = SemanticTokenTypes.property;

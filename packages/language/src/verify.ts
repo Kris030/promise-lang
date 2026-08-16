@@ -88,8 +88,9 @@ export class UncachedVerificationService implements VerificationService {
                 if (!isArrayTy(t))
                     return [];
 
+                // TODO: array_size for fixed size arrays too?
                 const p = this.services.parser.LangiumParser.parse<ast.PromiseAttachment>(
-                    `{ $ < ${t.size}usize }`,
+                    `{ $ < ${(t.size ? `${t.size}usize` : `array_size(${e.$container.left.$cstNode?.text})`)} }`,
                     { rule: 'AnonymPromiseAttachment' },
                 ).value;
 
@@ -124,6 +125,10 @@ export class UncachedVerificationService implements VerificationService {
             }
 
             if (ast.isVariableDeclaration(e)) {
+                // there were no actual promises declared, they're inherited from the RHS
+                if (!e.ty)
+                    return [];
+
                 const t = this.services.TypeService.getReferableDeclType(e);
 
                 if (!isErrorTy(t) && t.promises) {
@@ -177,7 +182,9 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     public buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable {
-        return '';
+        const ctrlFlowGrph = this.services.ControlFlowService.build(fn, upTo);
+        const s = dumpCfg(ctrlFlowGrph);
+        return toString(s);
     }
 
     public unaryExprToSmtLib(
@@ -191,7 +198,7 @@ export class UncachedVerificationService implements VerificationService {
         if (!inner)
             return null;
 
-        switch (expr.op) {
+        switch (expr.operator) {
             case '~': return `(bvnot ${inner})`;
             case '!': return `(not ${inner})`;
 
@@ -206,7 +213,7 @@ export class UncachedVerificationService implements VerificationService {
                     return null;
 
             default:
-                const exhaust: never = expr.op;
+                const exhaust: never = expr.operator;
                 return exhaust;
         }
     }

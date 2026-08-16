@@ -9,9 +9,8 @@ PromiseAttachment returns PromiseAttachment:
 
 NamedPromiseAttachment returns NamedPromiseAttachment:
     promise=[NamedPromiseDeclaration:ID]
-    (
-        '(' (args+=Expression (',' args+=Expression)* ','?)? ')'
-    )?
+    
+    ArgumentExpressionList?
 ;
 
 AnonymPromiseAttachment returns AnonymPromiseAttachment:

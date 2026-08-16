@@ -27,20 +27,24 @@ ParameterDeclaration returns ParameterDeclaration:
     name=ID ':' ty=TySpec
 ;
 
-FunctionDefinition returns FunctionDefinition:
-    'fn' name=ID 
+fragment ParameterDeclarationList:
+    '(' (parameters+=ParameterDeclaration (',' parameters+=ParameterDeclaration)* ','?)? ')'
+;
 
-    '('(parameters+=ParameterDeclaration (',' parameters+=ParameterDeclaration)* ','?)? ')'
+FunctionDefinition returns FunctionDefinition:
+    (effectful?='eff')? 'fn' name=ID
+
+    ParameterDeclarationList
 
     ('->' returnTy=TySpec)?
 
-    stmts=BlockStmt
+    (stmts=BlockStmt | stmts='native' ';')
 ;
 
 NamedPromiseDeclaration returns NamedPromiseDeclaration:
     'promise' ty=TySpec name=ID
 
-    ('(' (args+=ParameterDeclaration (',' args+=ParameterDeclaration)* ','?)? ')' )?
+    ParameterDeclarationList?
 
     (
         '{' expr=Expression '}' |

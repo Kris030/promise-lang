@@ -27,7 +27,7 @@ export class PromiseLangHoverProvider extends AstNodeHoverProvider {
         if (ast.isNamedPromiseDeclaration(node)) {
             const t = typeToString(this.services.TypeService.getTySpecType(node.ty));
 
-            const args = node.args.map(a =>
+            const args = node.parameters.map(a =>
                 `${a.name}: ${typeToString(this.services.TypeService.getTySpecType(a.ty))}`
             ).join(', ');
 
@@ -35,13 +35,18 @@ export class PromiseLangHoverProvider extends AstNodeHoverProvider {
         }
 
         if (ast.isFunctionDefinition(node)) {
-            const ret = typeToString(this.services.TypeService.getFunctionType(node).ret);
+            const ret = typeToString(this.services.TypeService.getCallableType(node).ret);
 
             const args = node.parameters.map(a =>
                 `${a.name}: ${typeToString(this.services.TypeService.getTySpecType(a.ty))}`
             ).join(', ');
 
-            return `fn ${node.name}(${args}) -> ${ret}`;
+            let s = `fn ${node.name}(${args}) -> ${ret}`;
+
+            if (node.effectful)
+                s = `eff ${s}`;
+
+            return s;
         }
 
         if (ast.isStructMemberDeclaration(node)) {

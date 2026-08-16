@@ -21,30 +21,30 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
                 this.services.TypeService.getTySpecType(cont.subject) :
                 this.services.TypeService.getExpressionType(cont.subject);
 
-            if (isStructTy(ty))
+            if (isStructTy(ty)) {
                 return this.createScopeForNodes(
                     ty.ref.members.filter(m => isArrayTy(this.services.TypeService.getTySpecType(m.ty)))
                 );
-            else
+            } else
                 return EMPTY_SCOPE;
         }
 
         if (ast.isStructLiteralMember(cont) && context.property === 'member') {
             return cont.$container.ty.ref?.members ?
-                super.createScopeForNodes(cont.$container.ty.ref?.members) :
+                this.createScopeForNodes(cont.$container.ty.ref?.members) :
                 EMPTY_SCOPE;
         } else if (ast.isMemberAccessSuffix(cont)) {
             const ty = this.services.TypeService.getExpressionType(cont.$container.left);
 
             if (isStructTy(ty))
-                return super.createScopeForNodes(ty.ref.members);
+                return this.createScopeForNodes(ty.ref.members);
             else
                 return EMPTY_SCOPE;
         }
 
         const structMember = AstUtils.getContainerOfType(cont, ast.isStructMemberDeclaration);
         if (structMember && AstUtils.getContainerOfType(cont, ast.isPromiseAttachment)) {
-            return super.createScope(
+            return this.createScope(
                 super.getScope(context)
                     .getAllElements()
                     .filter(r => r.node !== structMember)

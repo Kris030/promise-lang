@@ -156,15 +156,15 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 return null;
 
             const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
-            if (!isArrayTy(memTy))
+            if (isArrayTy(memTy) && memTy.size)
+                return { _vty: 'integer', val: memTy.size };
+            else
                 return null;
-
-            return { _vty: 'integer', val: memTy.size };
         } else {
-            if (!isArrayTy(t))
+            if (isArrayTy(t) && t.size)
+                return { _vty: 'integer', val: t.size };
+            else
                 return null;
-
-            return { _vty: 'integer', val: t.size };
         }
     }
 
@@ -179,7 +179,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
         } else if (ast.isPrefixUnaryExpr(e)) {
             const exp = this.evaluateConstExpr(e.expr);
 
-            switch (e.op) {
+            switch (e.operator) {
 
                 case '!': return isConstBooleanValue(exp) ? booleanC(!exp.val) : null;
                 case '-': return isConstIntegerValue(exp) ? integerC(-exp.val) : null;
@@ -187,7 +187,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 case '~': return isConstIntegerValue(exp) ? integerC(~exp.val) : null;
 
                 default:
-                    const exhaust: never = e.op;
+                    const exhaust: never = e.operator;
                     return exhaust;
             }
         } else if (ast.isCastExpression(e)) {

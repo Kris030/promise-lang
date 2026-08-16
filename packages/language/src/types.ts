@@ -8,9 +8,9 @@ import { builtinsURI } from "./workspacemanager.js";
 
 export type TypePromiseAttachment = { promises?: ast.PromiseAttachment[]; };
 
+export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; effectful: boolean; } & TypePromiseAttachment;
 export type StructType = { _ty: 'struct'; ref: ast.StructDeclaration; } & TypePromiseAttachment;
-export type FunctionType = { _ty: 'fn'; params: Type[]; ret: Type; } & TypePromiseAttachment;
-export type ArrayType = { _ty: 'array'; elem: Type; size: number; } & TypePromiseAttachment;
+export type ArrayType = { _ty: 'array'; elem: Type; size?: number; } & TypePromiseAttachment;
 export type ErrorType = { _ty: 'error'; };
 
 export type Type = ErrorType | StructType | ArrayType | FunctionType;
@@ -34,7 +34,7 @@ export interface TypeService {
     getTySpecType(ty: ast.TySpec): Type;
 
     getReferableDeclType(v: ast.ReferableDecl): Type;
-    getFunctionType(fn: ast.FunctionDefinition): FunctionType;
+    getCallableType(fn: ast.Callable): FunctionType;
 
     get builtins(): {
         readonly all: {
@@ -187,6 +187,7 @@ class UncachedTypeService implements TypeService {
                 } else if (isFunctionTy(t)) {
                     return {
                         _ty: 'fn',
+                        effectful: t.effectful,
                         params: t.params.map((p, idx) => prop(p, (tExp as typeof t).params[idx])),
                         ret: prop(t.ret, (tExp as typeof t).ret),
                     };
@@ -334,7 +335,7 @@ class UncachedTypeService implements TypeService {
     private getPrefixUnaryExprType(e: ast.PrefixUnaryExpr): Type {
         const ety = this.getExpressionType(e.expr);
 
-        switch (e.op) {
+        switch (e.operator) {
             case '!':
                 if (typesCompatible(ety, this.builtins.all.bool))
                     return this.builtins.all.bool;
@@ -355,7 +356,7 @@ class UncachedTypeService implements TypeService {
                     return { _ty: 'error' };
 
             default:
-                const _exhaust: never = e.op;
+                const _exhaust: never = e.operator;
                 return _exhaust;
         }
     }
@@ -367,7 +368,7 @@ class UncachedTypeService implements TypeService {
         if (ast.isParameterDeclaration(v) || ast.isStructMemberDeclaration(v))
             return this.getTySpecType(v.ty);
 
-        return this.getFunctionType(v);
+        return this.getCallableType(v);
     }
 
     private getPromiseCheckExprType(e: ast.PromiseCheckExpr): Type {
@@ -483,6 +484,16 @@ class UncachedTypeService implements TypeService {
                 promises,
             };
         } else if (ast.isArrayType(spec.ty)) {
+            const elem = this.getTySpecType(spec.ty.elemTy);
+
+            if (!spec.ty.size) {
+                return {
+                    _ty: 'array',
+                    elem,
+                    promises,
+                };
+            }
+
             const size = this.services.ConstEvaluator.evaluateConstExpr(spec.ty.size);
             if (!isConstIntegerValue(size))
                 return { _ty: 'error' };
@@ -490,7 +501,7 @@ class UncachedTypeService implements TypeService {
             return {
                 _ty: 'array',
                 size: size.val,
-                elem: this.getTySpecType(spec.ty.elemTy),
+                elem,
                 promises,
             };
         } else if (spec.ty) {
@@ -498,6 +509,7 @@ class UncachedTypeService implements TypeService {
                 _ty: 'fn',
                 params: spec.ty.args.map(a => this.getTySpecType(a)),
                 ret: this.getTySpecType(spec.ty.ret),
+                effectful: spec.ty.effectful,
                 promises,
             };
         } else {
@@ -506,11 +518,15 @@ class UncachedTypeService implements TypeService {
         }
     }
 
-    public getFunctionType(fn: ast.FunctionDefinition): FunctionType {
+    public getCallableType(fn: ast.Callable): FunctionType {
+        const isFunc = ast.isFunctionDefinition(fn);
+
         return {
             _ty: 'fn',
             params: fn.parameters.map(p => this.getTySpecType(p.ty)),
-            ret: fn.returnTy ? this.getTySpecType(fn.returnTy) : this.builtins.all.unit,
+            ret: isFunc ? (fn.returnTy ? this.getTySpecType(fn.returnTy) : this.builtins.all.unit)
+                : this.builtins.all.bool,
+            effectful: isFunc && fn.effectful
         };
     }
 }
@@ -551,7 +567,7 @@ export const typesCompatible = (a: Type, b: Type): boolean => {
         return a.ref === (b as StructType).ref;
 
     if (isFunctionTy(a)) {
-        if (a.params.length !== (b as FunctionType).params.length)
+        if (a.params.length !== (b as FunctionType).params.length || !a.effectful && (b as FunctionType).effectful)
             return false;
 
         for (let i = 0; i < a.params.length; i++)
@@ -562,7 +578,8 @@ export const typesCompatible = (a: Type, b: Type): boolean => {
     }
 
     if (isArrayTy(a)) {
-        if (a.size !== (b as ArrayType).size)
+        // TODO: no compatibility, copy_to_heap([T; N]) -> [T]
+        if (a.size !== undefined && a.size !== (b as ArrayType).size)
             return false;
 
         return a.size === 0 || typesCompatible(a.elem, (b as ArrayType).elem);
@@ -579,16 +596,28 @@ export const typesCompatible = (a: Type, b: Type): boolean => {
 export const typeIn = (a: Type, ts: Type[]): boolean => ts.some(t => typesCompatible(a, t));
 
 export function typeToString(ty: Type): string {
-    if (isStructTy(ty))
-        return ty.ref.name;
-    else if (isArrayTy(ty))
-        return `[${typeToString(ty.elem)}; ${ty.size}]`;
-    else if (isFunctionTy(ty))
-        return `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}`;
-    else if (!isErrorTy(ty)) {
+    if (isErrorTy(ty)) {
+        return '<error>';
+    }
+
+    const promises = ty.promises && ty.promises.length > 0 ? `#${ty.promises.map(p => p.$cstNode!.text).join('#')}` : '';
+
+    if (isStructTy(ty)) {
+        return `${ty.ref.name}${promises}`;
+    } else if (isArrayTy(ty)) {
+        if (ty.size)
+            return `[${typeToString(ty.elem)}; ${ty.size}]${promises}`;
+        else
+            return `[${typeToString(ty.elem)}]${promises}`;
+    } else if (isFunctionTy(ty)) {
+        let s = `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}${promises}`;
+
+        if (ty.effectful)
+            s = `eff ${s}`;
+
+        return s;
+    } else {
         const exhaust: never = ty;
         return exhaust;
     }
-
-    return '<error>';
 }
