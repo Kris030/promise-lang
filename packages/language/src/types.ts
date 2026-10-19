@@ -29,7 +29,10 @@ export interface TypeService {
         t is PrimitiveType<P[number]>;
 
     getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
+    getExpressionType(expr: ast.FloatLiteral): PrimitiveType<BuiltinFloatTypeNames>;
     getExpressionType(expr: ast.Expression): Type;
+
+    getCreateArrayExprType(expr: ast.CreateArrayExpr): Type;
 
     getTySpecType(ty: ast.TySpec): Type;
 
@@ -143,6 +146,7 @@ class UncachedTypeService implements TypeService {
         this.services = services;
     }
 
+    public getExpressionType(expr: ast.FloatLiteral): PrimitiveType<BuiltinFloatTypeNames>;
     public getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
     public getExpressionType(expr: ast.Expression, expected?: StructType | ArrayType | FunctionType): Type;
 
@@ -154,6 +158,7 @@ class UncachedTypeService implements TypeService {
         else if (ast.isArraySizeExpression(expr)) t = this.builtins.all.usize;
         else if (ast.isPromiseCheckExpr(expr)) t = this.getPromiseCheckExprType(expr);
         else if (ast.isPrefixUnaryExpr(expr)) t = this.getPrefixUnaryExprType(expr);
+        else if (ast.isCreateArrayExpr(expr)) t = this.getCreateArrayExprType(expr);
         else if (ast.isCastExpression(expr)) t = this.getCastExpressionType(expr);
         else if (ast.isPostfixExpr(expr)) t = this.getPostfixExprType(expr);
         else if (ast.isBinaryExpr(expr)) t = this.getBinaryExprType(expr);
@@ -200,6 +205,16 @@ class UncachedTypeService implements TypeService {
         }
 
         return t;
+    }
+
+    getCreateArrayExprType(expr: ast.CreateArrayExpr): Type {
+        const t = this.getExpressionType(expr.default);
+
+        if (isFunctionTy(t) && t.params.length === 1 && this.isPrimitiveType(t.params[0], 'usize')) {
+            return { _ty: 'array', elem: t.ret };
+        }
+
+        return { _ty: 'array', elem: t };
     }
 
     isPrimitiveType(t: Type): t is PrimitiveType;
@@ -451,7 +466,7 @@ class UncachedTypeService implements TypeService {
             return { _ty: 'struct', ref: (this.builtins.all.bool as StructType).ref };
         } else if (ast.isFloatLiteral(e)) {
             const l = parseFloatLit(e);
-            return this.builtins.all[l.floatType];
+            return this.builtins.all[l.type];
         } else if (ast.isStringLiteral(e)) {
             return {
                 _ty: 'array',
@@ -544,6 +559,7 @@ export class CachedTypeService extends UncachedTypeService {
     }
 
     public override getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
+    public override getExpressionType(expr: ast.FloatLiteral): PrimitiveType<BuiltinFloatTypeNames>;
     public override getExpressionType(expr: ast.Expression): Type;
 
     public override getExpressionType(expr: ast.Expression): Type {

@@ -23,7 +23,7 @@ export const parseIntLit = (il: ast.IntLiteral): {
 };
 
 export const parseFloatLit = (fl: ast.FloatLiteral): {
-    floatType: BuiltinFloatTypeNames;
+    type: BuiltinFloatTypeNames;
     whole: number;
     frac: number;
 } => {
@@ -33,7 +33,7 @@ export const parseFloatLit = (fl: ast.FloatLiteral): {
     const whole = whole1 ?? whole2;
 
     return {
-        floatType: ((type1 ?? type2) as BuiltinFloatTypeNames | undefined) ?? 'f32',
+        type: ((type1 ?? type2) as BuiltinFloatTypeNames | undefined) ?? 'f32',
         whole: Number(whole),
         frac: Number(frac ?? 0),
     };

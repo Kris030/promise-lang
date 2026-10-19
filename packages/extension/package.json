@@ -41,6 +41,16 @@
                 "command": "promise-lang.build-verifiable",
                 "title": "Build verifiable",
                 "category": "Promise Lang"
+            },
+            {
+                "command": "promise-lang.build-cfg",
+                "title": "Build control-flow graph",
+                "category": "Promise Lang"
+            },
+            {
+                "command": "promise-lang.execute-verifiable",
+                "title": "Execute verifiable",
+                "category": "Promise Lang"
             }
         ]
     },

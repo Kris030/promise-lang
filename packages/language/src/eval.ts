@@ -1,26 +1,53 @@
-import { builtinIntegerTypeNames, builtinSignedIntegerTypeNames, builtinSizeTypeNames, builtinUnsignedIntegerTypeNames } from './builtins.js';
+import { BuiltinFloatTypeNames, builtinIntegerTypeNames, builtinSignedIntegerTypeNames, builtinSizeTypeNames, builtinUnsignedIntegerTypeNames } from './builtins.js';
 import * as ast from './generated/ast.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { isArrayTy, isStructTy } from './types.js';
-import { parseCharLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
+import { parseCharLit, parseFloatLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
 
 export type ConstValue =
     ConstBooleanValue |
     ConstIntegerValue |
     ConstStructValue |
+    ConstFloatValue |
     ConstArrayValue |
     ConstCharValue;
 
-export type ConstStructValue = { _vty: 'struct', ref: ast.StructDeclaration; members: { [K: string]: ConstValue; }; };
-export type ConstArrayValue = { _vty: 'array', size: number; members: ConstValue[]; };
-export type ConstCharValue = { _vty: 'char', buf: Uint32Array<ArrayBuffer>; };
-export type ConstBooleanValue = { _vty: 'boolean', val: boolean; };
-export type ConstIntegerValue = { _vty: 'integer', val: number; };
+export type ConstStructValue = {
+    _vty: 'struct';
+    ref: ast.StructDeclaration;
+    members: { [K: string]: ConstValue; };
+};
+export type ConstArrayValue = {
+    _vty: 'array';
+    size: number;
+    members: ConstValue[];
+};
+export type ConstCharValue = {
+    _vty: 'char';
+    buf: Uint32Array<ArrayBuffer>;
+};
+export type ConstBooleanValue = {
+    _vty: 'boolean';
+    val: boolean;
+};
+export type ConstFloatValue = {
+    _vty: 'float';
+
+    type: BuiltinFloatTypeNames;
+
+    whole: number;
+    frac: number;
+};
+export type ConstIntegerValue = {
+    _vty: 'integer';
+    val: number;
+};
 
 export const isConstStructValue = (v: ConstValue | undefined | null): v is ConstStructValue => v?._vty === 'struct';
 export const isConstArrayValue = (v: ConstValue | undefined | null): v is ConstArrayValue => v?._vty === 'array';
 export const isConstCharValue = (v: ConstValue | undefined | null): v is ConstCharValue => v?._vty === 'char';
 export const isConstBooleanValue = (v: ConstValue | undefined | null): v is ConstBooleanValue => v?._vty === 'boolean';
+export const isConstFloatValue = (v: ConstValue | undefined | null): v is ConstFloatValue => v?._vty === 'float';
 export const isConstIntegerValue = (v: ConstValue | undefined | null): v is ConstIntegerValue => v?._vty === 'integer';
 
 const structC = (ref: ast.StructDeclaration, members: ConstStructValue['members']): ConstStructValue => ({
@@ -43,10 +70,17 @@ const integerC = (val: number): ConstIntegerValue => ({
     _vty: 'integer', val,
 });
 
+const floatC = (type: BuiltinFloatTypeNames, whole: number, frac: number): ConstFloatValue => ({
+    _vty: 'float', type, whole, frac,
+});
+
 function checkNeq(l: ConstValue, r: ConstValue): boolean {
     switch (l._vty) {
         case 'boolean': return l.val !== (r as ConstBooleanValue).val;
         case 'integer': return l.val !== (r as ConstIntegerValue).val;
+        case 'float':
+            const rf = r as ConstFloatValue;
+            return l.type !== rf.type || l.whole !== rf.whole || l.frac !== rf.frac;
 
         case 'char':
             const rc = r as ConstCharValue;
@@ -73,6 +107,7 @@ export interface ConstEvaluator {
 
     evaluateLiteral(l: ast.BooleanLiteral): ConstBooleanValue;
     evaluateLiteral(l: ast.IntLiteral): ConstIntegerValue;
+    evaluateLiteral(l: ast.FloatLiteral): ConstFloatValue;
     evaluateLiteral(l: ast.StructLiteral): ConstStructValue;
     evaluateLiteral(l: ast.ArrayLiteral): ConstArrayValue;
     evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
@@ -93,6 +128,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
 
     evaluateLiteral(l: ast.BooleanLiteral): ConstBooleanValue;
     evaluateLiteral(l: ast.IntLiteral): ConstIntegerValue;
+    evaluateLiteral(l: ast.FloatLiteral): ConstFloatValue;
     evaluateLiteral(l: ast.StructLiteral): ConstStructValue;
     evaluateLiteral(l: ast.ArrayLiteral): ConstArrayValue;
     evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
@@ -119,7 +155,8 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 )
             );
         } else if (ast.isFloatLiteral(e)) {
-            throw new Error('floats not supported in const expressions');
+            const f = parseFloatLit(e);
+            return floatC(f.type, f.whole, f.frac);
         } else if (ast.isArrayLiteral(e)) {
             const a = e.elements.map(el => this.evaluateConstExpr(el));
             if (a.includes(null))

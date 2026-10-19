@@ -1,10 +1,12 @@
+import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import type { PromiseLangServices } from './promise-lang-module.js';
 import type { PromiseLangAstType } from './generated/ast.js';
-import * as ast from './generated/ast.js';
-import { BuiltinTypeNames } from './builtins.js';
-import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 import { builtinsURI } from './workspacemanager.js';
+import { Location } from 'vscode-languageserver';
+import { BuiltinTypeNames } from './builtins.js';
+import { isConstBooleanValue } from './eval.js';
+import * as ast from './generated/ast.js';
 
 export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.Validator;
@@ -35,6 +37,8 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateFunctionHasReturn,
             validator.validateNoDeclDuplication,
             validator.validateNoUnusedVariables,
+            validator.validateNoDeadCode,
+            validator.validatePromises,
         ],
         ReturnStmt: [
             validator.validateReturnType,
@@ -80,7 +84,7 @@ export class PromiseLangValidator {
     ): void {
         const module = AstUtils.getContainerOfType(d, ast.isModule);
 
-    // if (!d.$document)
+        // if (!d.$document)
         if (!module)
             return;
 
@@ -358,6 +362,7 @@ export class PromiseLangValidator {
             }
         }
 
+        // TODO: no workie
         if (noEffectfulCalls && func && fn.effectful) {
             accept('warning', 'pure function declared effectful', { node: fn, keyword: 'eff' });
         }
@@ -392,6 +397,107 @@ export class PromiseLangValidator {
             if (!used) {
                 accept('warning', 'unused parameter', { node: v, property: 'name' });
             }
+        }
+    }
+
+    validateNoDeadCode(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
+        if (fn.stmts === 'native')
+            return;
+
+        const ctrlFlowGrph = this.services.ControlFlowService.build(fn.stmts);
+
+        const reachable = new Set<number>([ctrlFlowGrph.entry]);
+        const toVisit = [ctrlFlowGrph.entry];
+
+        while (toVisit.length > 0) {
+            const block = ctrlFlowGrph.blocks[toVisit.shift()!];
+
+            for (const e of block.branches) {
+                let isReachable;
+
+                if (typeof e.reachable === 'boolean') {
+                    isReachable = e.reachable;
+                } else {
+                    const constRes = this.services.ConstEvaluator.evaluateConstExpr(e.reachable.e);
+
+                    if (constRes) {
+                        if (!isConstBooleanValue(constRes))
+                            throw new Error('ConstEvaluator returned non-boolean value for control flow graph branch reachability???');
+
+                        // XOR
+                        isReachable = constRes.val !== e.reachable.neg;
+                    } else {
+                        // not const evaluable, will find out at runtime
+                        isReachable = true;
+                    }
+                }
+
+                if (isReachable && !reachable.has(e.to)) {
+                    reachable.add(e.to);
+                    toVisit.push(e.to);
+                }
+            }
+        }
+
+        // TODO: improve logic
+        // This doesn't merge adjacent / overlapping blocks or block containing other blocks.
+        // It should also mark the whole block / loop ast node as unreachable if all elements of it are.
+        for (let i = 0; i < ctrlFlowGrph.blocks.length; i++) {
+            const b = ctrlFlowGrph.blocks[i];
+
+            if (reachable.has(i) || b.statements.length === 0 || i === ctrlFlowGrph.entry || i === ctrlFlowGrph.exit)
+                continue;
+
+            accept('warning', 'unreachable code', {
+                node: b.statements[0].$container!,
+                range: {
+                    start: b.statements[0].$cstNode!.range.start,
+                    end: b.statements[b.statements.length - 1].$cstNode!.range.end,
+                },
+            });
+        }
+    }
+
+    async validatePromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
+        // if (fn.name !== 'div')
+        //     return;
+
+        if (fn.stmts === 'native')
+            return;
+
+        let res;
+        try {
+            const vps = this.services.VerificationService.getVerificationPoints(fn);
+            if (vps.length === 0)
+                return;
+
+            const verifiable = this.services.VerificationService.buildVerifiable(fn, vps[vps.length - 1]);
+            res = await this.services.VerificationService.executeVerifiable(verifiable);
+        } catch (e) {
+            accept('error', `error executing verifiable: ${e}`, { node: fn });
+            return;
+        }
+
+        if (res.success) {
+            for (const { node, explanation } of res.remarks) {
+                accept('hint', `promise verified: ${explanation}`, { node: node });
+            }
+        } else {
+            const relatedInformation = res.counterExampleTrace.map(({ node, explanation, value }) => ({
+                location: Location.create(AstUtils.getDocument(node).uri.toString(), node.$cstNode!.range),
+                message: explanation,
+                // node,
+            }));
+
+            accept('error', res.explanation, {
+                relatedInformation,
+                property: 'name',
+                node: fn,
+            });
+
+            // for (const { explanation, value, node } of res.counterExampleTrace) {
+            //     accept('hint', `counterexample trace: ${explanation}, value: ${JSON.stringify(value)}`, { node: node });
+            // }
         }
     }
 }

@@ -1,8 +1,10 @@
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node.js';
+import getVerificationPointsCommand from './commands/get-verification-points.js';
 import { PromiseLangLibraryFileSystemProvider } from './builtins-provider.js';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node.js';
-import getVerificationPointsCommand from './commands/get-verification-points.js';
+import executeVerifiableCommand from './commands/execute-verifiable.js';
 import buildVerifiableCommand from './commands/build-verifiable.js';
+import buildCfgCommand from './commands/build-cfg.js';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
@@ -14,7 +16,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     });
 
     vscode.commands.registerCommand('promise-lang.get-verification-points', getVerificationPointsCommand);
+    vscode.commands.registerCommand('promise-lang.execute-verifiable', executeVerifiableCommand);
     vscode.commands.registerCommand('promise-lang.build-verifiable', buildVerifiableCommand);
+    vscode.commands.registerCommand('promise-lang.build-cfg', buildCfgCommand);
 
     PromiseLangLibraryFileSystemProvider.register(context);
 

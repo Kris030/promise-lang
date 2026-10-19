@@ -29,8 +29,8 @@ fn sqrtd(v: f64#{ $ >= 0f64 }) -> f64#{ $ * $ == v } native;
 
 promise bool implies(a: bool, b: bool) => $ == (!a || b);
 
-fn powf(v: f32, e: f32) -> f32#{ implies(v > 1f32 && e > 1f32, $ > v) } native;
-fn powd(v: f64, e: f64) -> f64#{ implies(v > 1f64 && e > 1f64, $ > v) } native;
+fn powf(v: f32, e: f32) -> f32#implies(v > 1f32 && e > 1f32, $ > v) native;
+fn powd(v: f64, e: f64) -> f64#implies(v > 1f64 && e > 1f64, $ > v) native;
 
 fn absf(x: f32) -> f32#{ $ > 0f32 } native;
 fn absd(x: f64) -> f64#{ $ > 0f64 } native;

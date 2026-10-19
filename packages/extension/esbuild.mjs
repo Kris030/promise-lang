@@ -46,7 +46,7 @@ const ctx = await esbuild.context({
     platform: 'node',
     sourcemap: !minify,
     minify,
-    plugins
+    plugins,
 });
 
 if (watch) {

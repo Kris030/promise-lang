@@ -1,12 +1,12 @@
-import { builtinsURI } from "../../../../language/src/workspacemanager.js";
-import { builtinSource } from "../../../../language/src/builtins.js";
-import { createPromiseLangServices } from "promise-lang-language";
-import * as ast from "../../../../language/out/generated/ast.js";
+import { builtinsURI } from '../../../../language/src/workspacemanager.js';
+import { builtinSource } from '../../../../language/src/builtins.js';
+import { createPromiseLangServices } from 'promise-lang-language';
+import * as ast from '../../../../language/out/generated/ast.js';
 import { NodeFileSystem } from 'langium/node';
 import { AstUtils, CstUtils } from 'langium';
 import  * as vscode from 'vscode';
 
-export default async function buildVerifiableCommand() {
+export async function buildVerifiable(services?: ReturnType<typeof createPromiseLangServices>['PromiseLang']) {
     const editor = vscode.window.activeTextEditor;
 
     if (!editor) {
@@ -14,7 +14,8 @@ export default async function buildVerifiableCommand() {
         return;
     }
 
-    const services = createPromiseLangServices(NodeFileSystem).PromiseLang;
+    if (!services)
+        services = createPromiseLangServices(NodeFileSystem).PromiseLang;
 
     const builtinsDoc = services.shared.workspace.LangiumDocuments.createDocument(builtinsURI, builtinSource);
     const editorDoc = services.shared.workspace.LangiumDocuments.createDocument(editor.document.uri, editor.document.getText());
@@ -52,9 +53,20 @@ export default async function buildVerifiableCommand() {
         return;
     }
 
-    const v = services.VerificationService.buildVerifiable(fn, vp);
-    const html = `<html><body><pre><code>${v}</pre></code></body></html>`;
+    return {
+        verifiable: services.VerificationService.buildVerifiable(fn, vp),
+        fn,
+    };
+}
 
-    const wv = vscode.window.createWebviewPanel('', `[${fn.name}] Verifiable`, vscode.ViewColumn.Beside);
+export default async function buildVerifiableCommand() {
+    const v = await buildVerifiable();
+    if (!v) {
+        return;
+    }
+
+    const html = `<html><body><pre><code>${v.verifiable}</pre></code></body></html>`;
+
+    const wv = vscode.window.createWebviewPanel('', `[${v.fn.name}] Verifiable`, vscode.ViewColumn.Beside);
     wv.webview.html = html;
 }

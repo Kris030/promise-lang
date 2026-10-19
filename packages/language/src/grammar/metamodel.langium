@@ -202,7 +202,12 @@ interface CastExpression extends Expression {
     to: TySpec;
 }
 
+// TODO: memberRef: @StructMemberDeclaration
 interface ArraySizeExpression extends Expression {
     subject: Expression | TySpec;
     memberRef?: @StructMemberDeclaration;
+}
+
+interface CreateArrayExpr extends Expression {
+    default: Expression;
 }
