@@ -89,8 +89,9 @@ export class UncachedVerificationService implements VerificationService {
                 if (!node)
                     continue;
 
+                const formatted = JSON.stringify(parsed, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
                 counterExampleTrace.push({
-                    explanation: `Counterexample for ${name}, value: ${JSON.stringify(parsed)}`,
+                    explanation: `Counterexample for ${name}, value: ${formatted}`,
                     value: parsed,
                     node,
                 });
@@ -281,6 +282,23 @@ export class UncachedVerificationService implements VerificationService {
         variables: Map<ast.ReferableDecl, string>,
         promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
     ): string | null {
+        if (ast.isBlockStmt(stmt)) {
+            let s = '';
+
+            for (const st of stmt.stmts) {
+                if (ast.isDeclaration(st))
+                    continue;
+
+                const verifiable = this.stmtToSmtLib(st, variables, promise);
+                if (!verifiable)
+                    return null;
+
+                s += `${verifiable} `;
+            }
+
+            return s;
+        }
+
         if (ast.isAssignmentStmt(stmt)) {
             const t = this.services.TypeService.getExpressionType(stmt.left);
 
@@ -323,7 +341,21 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isReturnStmt(stmt) && stmt.expr) {
-            return `(assert (= ${RETURN_VAR} ${this.exprToSmtLib(variables, stmt.expr, promise)}))`;
+            return `(= ${RETURN_VAR} ${this.exprToSmtLib(variables, stmt.expr, promise)})`;
+        }
+
+        if (ast.isIfStmt(stmt)) {
+            const cond = this.exprToSmtLib(variables, stmt.condition, promise);
+            if (cond === null)
+                return null;
+
+            let s = `(=> ${cond} ${this.stmtToSmtLib(stmt.block, variables, promise)})`;
+
+            if (stmt.else) {
+                s = `(and ${s} (=> (not ${cond}) ${this.stmtToSmtLib(stmt.else, variables, promise)}))`;
+            }
+
+            return s;
         }
 
         return null;
@@ -364,7 +396,7 @@ export class UncachedVerificationService implements VerificationService {
             if (!verifiable)
                 continue;
 
-            s += `${verifiable}\n`;
+            s += `(assert ${verifiable})\n`;
         }
 
         let decls = '';
@@ -560,7 +592,9 @@ export class UncachedVerificationService implements VerificationService {
             const num = this.services.ConstEvaluator.evaluateLiteral(expr).val;
             const t = this.services.TypeService.getExpressionType(expr);
 
-            return `(_ bv${getIntTypeBits(t.ref.name)} ${num})`;
+            const bits = getIntTypeBits(t.ref.name);
+
+            return `(_ bv${num} ${bits})`;
         }
 
         if (ast.isBooleanLiteral(expr)) {
@@ -673,6 +707,26 @@ export class UncachedVerificationService implements VerificationService {
             return null;
         }
 
+        if (ast.isPromiseCheckExpr(expr)) {
+            const v = this.exprToSmtLib(variables, expr.var, promise);
+            if (!v)
+                return null;
+
+            let s = '';
+
+            for (const p of expr.promises) {
+                const a = this.applyPromise(variables, p, v);
+                if (a === null)
+                    return null;
+
+                s += `${a} `;
+            }
+
+            // extra space
+            s = s.trimEnd();
+
+            return `(and ${s})`;
+        }
 
         return null;
     }
