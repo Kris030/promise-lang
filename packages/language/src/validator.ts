@@ -37,6 +37,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateFunctionHasReturn,
             validator.validateNoDeclDuplication,
             validator.validateNoUnusedVariables,
+            validator.validateAllPathsReturn,
             validator.validateNoDeadCode,
             validator.validatePromises,
         ],
@@ -197,6 +198,7 @@ export class PromiseLangValidator {
         }
     }
 
+    // TODO: obsolete?
     validateFunctionHasReturn(func: ast.FunctionDefinition, accept: ValidationAcceptor): void {
         if (func.stmts === 'native')
             return;
@@ -498,6 +500,31 @@ export class PromiseLangValidator {
             // for (const { explanation, value, node } of res.counterExampleTrace) {
             //     accept('hint', `counterexample trace: ${explanation}, value: ${JSON.stringify(value)}`, { node: node });
             // }
+        }
+    }
+
+    validateAllPathsReturn(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
+        if (fn.stmts === 'native')
+            return;
+
+        if (typesCompatible(this.services.TypeService.getCallableType(fn).ret, this.services.TypeService.builtins.all.unit))
+            return;
+
+        const ctrlFlowGrph = this.services.ControlFlowService.build(fn.stmts);
+
+        const nonReturningPaths = this.services.ControlFlowService.getNonReturningPaths(ctrlFlowGrph);
+
+        for (const block of nonReturningPaths) {
+            if (block.containerNode === 'entry') {
+                accept('error', 'not all paths return a value', {
+                    node: fn,
+                    property: 'name',
+                });
+            } else {
+                accept('error', 'not all paths return a value', {
+                    node: block.containerNode,
+                });
+            };
         }
     }
 }

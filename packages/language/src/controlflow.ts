@@ -107,6 +107,9 @@ function escapeGraphvizString(value: string): string {
 
 export interface ControlFlowService {
     build(stmts: ast.BlockStmt, upTo?: VerificationPoint): ControlFlowGraph;
+    getNonReturningPaths(cfg: ControlFlowGraph): (BasicBlock & {
+        containerNode: Exclude<BasicBlock['containerNode'], 'exit'>;
+    })[];
 }
 
 export class UncachedControlFlowService implements ControlFlowService {
@@ -119,6 +122,56 @@ export class UncachedControlFlowService implements ControlFlowService {
 
     public build(stmts: ast.BlockStmt, upTo?: VerificationPoint): ControlFlowGraph {
         return new ControlFlowGraphBuildHelper(this.services, stmts).build(upTo);
+    }
+
+    public getNonReturningPaths(cfg: ControlFlowGraph) {
+        const visited = new Set<number>();
+        const stack: number[] = [cfg.entry];
+
+        const res: ReturnType<ControlFlowService['getNonReturningPaths']> = [];
+
+        while (stack.length > 0) {
+            const blockIndex = stack.pop()!;
+
+            if (visited.has(blockIndex))
+                continue;
+
+            visited.add(blockIndex);
+
+            const block = cfg.blocks[blockIndex];
+
+            // doesn't count
+            if (block.containerNode === 'exit' || block.statements.find(ast.isReturnStmt))
+                continue;
+
+            // branch has no successors, not even the exit block, so it doesn't return
+            if (block.branches.size === 0 || (block.branches.size === 1 && [...block.branches][0].to === cfg.exit)) {
+                res.push(block as typeof res[number]);
+                continue;
+            }
+
+            for (const branch of block.branches) {
+
+                let reachable;
+                if (typeof branch.reachable === 'boolean') {
+                    reachable = branch.reachable;
+                } else {
+                    const val = this.services.ConstEvaluator.evaluateConstExpr(branch.reachable.e);
+                    const v = isConstBooleanValue(val) ? val.val : null;
+
+                    if (v === null)
+                        reachable = true;
+                    else // XOR
+                        reachable = branch.reachable.neg !== v;
+                }
+
+                if (reachable)
+                    stack.push(branch.to);
+            }
+
+        }
+
+        return res;
     }
 }
 
@@ -184,11 +237,15 @@ class ControlFlowGraphBuildHelper {
     }
 
     private insertBlock(block: ast.BlockStmt, succ: number): number {
+        if (block.stmts.length === 0) {
+            return this.insertNewBlockBefore(block, succ, true);
+        }
+
         let insertNewBlock = true;
 
         // reverse
-        for (let i = block.stmts.length - 1; i >= 0; i--) {
-            const s = block.stmts[i];
+        for (let i = 0; i < block.stmts.length; i++) {
+            const s = block.stmts[block.stmts.length - 1 - i];
 
             if (!ast.isStatement(s))
                 continue;
