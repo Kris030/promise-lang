@@ -3,7 +3,8 @@
     "compilerOptions": {
         "allowArbitraryExtensions": true,
         "noEmit": true,
-        "rootDir": "."
+        "rootDir": ".",
+        "types": [ "node" ]
     },
     "references": [
         {

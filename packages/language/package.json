@@ -36,11 +36,11 @@
         "langium:watch": "langium generate --watch"
     },
     "dependencies": {
-        "langium": "~4.2.0",
+        "langium": "^4.4.0",
         "z3-solver": "^5.2.0"
     },
     "devDependencies": {
-        "@types/node": "^20.17.58",
-        "langium-cli": "~4.2.0"
+        "@types/node": "^26.6.5",
+        "langium-cli": "^4.4.0"
     }
 }

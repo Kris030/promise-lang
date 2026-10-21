@@ -42,7 +42,7 @@ const ctx = await esbuild.context({
         '.ts': 'ts',
         '.promiselang': 'text',
     },
-    external: ['vscode'],
+    external: ['vscode', 'z3-solver', 'z3-solver/node'],
     platform: 'node',
     sourcemap: !minify,
     minify,

@@ -1,6 +1,8 @@
 import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames } from './builtins.js';
 import { type VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
+
+// @ts-ignore
 import { TextEncoder } from 'node:util';
 
 export const toFQN = (el: ast.StructDeclaration | ast.FunctionDefinition): `${string}::${string}` =>

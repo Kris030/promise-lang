@@ -68,13 +68,14 @@
     },
     "dependencies": {
         "promise-lang-language": "0.0.1",
-        "vscode-languageclient": "~9.0.1",
-        "vscode-languageserver": "~9.0.1"
+        "vscode-languageclient": "^10.1.2",
+        "vscode-languageserver": "^10.1.2"
     },
     "devDependencies": {
-        "@types/vscode": "~1.67.0",
-        "concurrently": "~8.2.1",
-        "esbuild": "~0.25.5"
+        "@types/vscode": "^1.140.0",
+        "@types/node": "^26.6.5",
+        "concurrently": "^10.0.6",
+        "esbuild": "^0.28.2"
     },
     "vsce": {
         "dependencies": false
