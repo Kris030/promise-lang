@@ -65,10 +65,21 @@ export function registerValidationChecks(services: PromiseLangServices) {
         AnonymPromiseAttachment: [
             validator.validateNoEffectfulCallInPureContext,
             validator.validatePromiseExprIsBool,
-        ]
+        ],
+        IndexExprSuffix: [
+            validator.validateIndexExprArgType,
+        ],
     };
 
     registry.register(fastChecks, validator);
+
+    // const slowChecks: ValidationChecks<PromiseLangAstType> = {
+    //     FunctionDefinition: [
+    //         validator.validatePromises,
+    //     ],
+    // };
+
+    // registry.register(slowChecks, validator, 'slow');
 }
 
 export class PromiseLangValidator {
@@ -374,13 +385,13 @@ export class PromiseLangValidator {
         if (fn.stmts === 'native')
             return;
 
-        const paramsUsed = new Map<ast.ParameterDeclaration, boolean>(fn.parameters.map(p => [p, false]));
+        const paramsUsed = new Map<ast.ParameterDeclaration, boolean>(fn.parameters.map(p => [p, p.name[0] === '_']));
         const varsUsed = new Map<ast.VariableDeclaration, boolean>();
 
         for (const node of AstUtils.streamAllContents(fn)) {
-            if (ast.isVariableDeclaration(node)) {
+            if (ast.isVariableDeclaration(node) && node.name[0] !== '_') {
                 varsUsed.set(node, false);
-            } else if (ast.isElementReferenceExpr(node)) {
+            } else if (ast.isElementReferenceExpr(node) && node.element.ref && node.element.ref.name[0] !== '_') {
                 if (ast.isParameterDeclaration(node.element.ref)) {
                     paramsUsed.set(node.element.ref, true);
                 } else if (ast.isVariableDeclaration(node.element.ref)) {
@@ -518,6 +529,13 @@ export class PromiseLangValidator {
                     node: block.containerNode,
                 });
             };
+        }
+    }
+
+    validateIndexExprArgType(idx: ast.IndexExprSuffix, accept: ValidationAcceptor) {
+        const idxTy = this.services.TypeService.getExpressionType(idx.idx);
+        if (!this.services.TypeService.isPrimitiveType(idxTy, 'usize')) {
+            accept('error', `index expression must be of type usize, but is ${typeToString(idxTy)}`, { node: idx.idx });
         }
     }
 }
