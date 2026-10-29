@@ -1,9 +1,9 @@
 import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
 import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import type { PromiseLangServices } from './promise-lang-module.js';
+import { CancellationToken, Location } from 'vscode-languageserver';
 import type { PromiseLangAstType } from './generated/ast.js';
 import { builtinsURI } from './workspacemanager.js';
-import { Location } from 'vscode-languageserver';
 import { BuiltinTypeNames } from './builtins.js';
 import { isConstBooleanValue } from './eval.js';
 import * as ast from './generated/ast.js';
@@ -12,7 +12,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
     const validator = services.validation.Validator;
     const registry = services.validation.ValidationRegistry;
 
-    const checks: ValidationChecks<PromiseLangAstType> = {
+    const fastChecks: ValidationChecks<PromiseLangAstType> = {
         StructDeclaration: [
             validator.validateNoStructMemberLoops,
             validator.validateStructMemberNames,
@@ -68,7 +68,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
         ]
     };
 
-    registry.register(checks, validator);
+    registry.register(fastChecks, validator);
 }
 
 export class PromiseLangValidator {
@@ -460,46 +460,39 @@ export class PromiseLangValidator {
         }
     }
 
-    async validatePromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor) {
-        // if (fn.name !== 'div')
-        //     return;
-
+    async validatePromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor, cancelToken: CancellationToken) {
         if (fn.stmts === 'native')
             return;
 
-        let res;
-        try {
-            const vps = this.services.VerificationService.getVerificationPoints(fn);
-            if (vps.length === 0)
+        const vps = this.services.VerificationService.getVerificationPoints(fn);
+
+        for (const vp of vps) {
+            let res;
+            try {
+                const verifiable = this.services.VerificationService.buildVerifiable(vp);
+                res = await this.services.VerificationService.executeVerifiable(verifiable, { cancelToken, });
+            } catch (e) {
+                accept('error', `error executing verifiable: ${e}`, { node: fn, property: 'name', });
                 return;
-
-            const verifiable = this.services.VerificationService.buildVerifiable(fn, vps[vps.length - 1]);
-            res = await this.services.VerificationService.executeVerifiable(verifiable);
-        } catch (e) {
-            accept('error', `error executing verifiable: ${e}`, { node: fn });
-            return;
-        }
-
-        if (res.success) {
-            for (const { node, explanation } of res.remarks) {
-                accept('hint', `promise verified: ${explanation}`, { node: node });
             }
-        } else {
-            const relatedInformation = res.counterExampleTrace.map(({ node, explanation, value }) => ({
-                location: Location.create(AstUtils.getDocument(node).uri.toString(), node.$cstNode!.range),
-                message: explanation,
-                // node,
-            }));
 
-            accept('error', res.explanation, {
-                relatedInformation,
-                property: 'name',
-                node: fn,
-            });
+            if (res.success) {
+                for (const { node, explanation } of res.remarks) {
+                    accept('hint', `promise verified: ${explanation}`, { node: node });
+                }
+            } else {
+                const relatedInformation = res.counterExampleTrace.map(({ node, explanation, }) => ({
+                    location: Location.create(AstUtils.getDocument(node).uri.toString(), node.$cstNode!.range),
+                    message: explanation,
+                    // node,
+                }));
 
-            // for (const { explanation, value, node } of res.counterExampleTrace) {
-            //     accept('hint', `counterexample trace: ${explanation}, value: ${JSON.stringify(value)}`, { node: node });
-            // }
+                accept('error', res.explanation, {
+                    relatedInformation,
+                    property: 'name',
+                    node: fn,
+                });
+            }
         }
     }
 

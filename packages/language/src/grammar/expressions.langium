@@ -60,11 +60,11 @@ infix BinaryExpr on PostfixExpr returns BinaryExpr:
 
 PrimaryExpr returns Expression:
     PromiseSubjectReference |
-    CreateArrayExpr   |
     ElementReferenceExpr    |
     ArraySizeExpression     |
     '(' Expression ')'      |
     PromiseCheckExpr        |
+    CreateArrayExpr         |
     CastExpression          |
     Literal
 ;

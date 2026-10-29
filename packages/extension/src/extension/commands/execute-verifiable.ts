@@ -13,7 +13,7 @@ export default async function executeVerifiableCommand() {
     let res;
 
     try {
-        res = await services.VerificationService.executeVerifiable(v.verifiable);
+        res = await services.VerificationService.executeVerifiable(v);
     } catch (e) {
         vscode.window.showErrorMessage(`Error executing verifiable: ${e}`);
         return;

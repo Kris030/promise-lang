@@ -1,118 +1,84 @@
-import { Context, DatatypeExpr, Expr, FuncInterp, Z3_sort_kind, init as Z3init, /* killThreads as Z3killThreads */ } from 'z3-solver';
+import { Context, DatatypeExpr, Expr, FuncInterp, Z3_sort_kind, init as Z3init, } from 'z3-solver';
 import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit, zero } from './utils.js';
 import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, PrimitiveType, Type } from './types.js';
 import { builtinIntegerTypeNames, builtinNumericTypeNames } from './builtins.js';
 import { PromiseLangServices } from './promise-lang-module.js';
-import { AstNode, AstUtils, WorkspaceCache } from 'langium';
+import { CancellationToken } from 'vscode-languageserver';
+import { AstNode, AstUtils } from 'langium';
 import * as ast from './generated/ast.js';
 
 // TODO: put maps, etc into it as private fields
-export type Verifiable = string;
-
-const RETURN_VAR = '__return';
+export type Verifiable = {
+    varNames: Map<string, ast.ReferableDecl>;
+    fn: ast.FunctionDefinition;
+    smtLib: string;
+};
 
 // TODO: more?
 export type VerificationPoint = {
+    fn: ast.FunctionDefinition;
+
     point: (
         { t: 'binary', node: ast.BinaryExpr['left'] | ast.BinaryExpr['right'] } |
         { t: 'assign', node: NonNullable<ast.AssignmentStmt['val']> } |
         { t: 'return', node: NonNullable<ast.ReturnStmt['expr']> } |
         { t: 'param', node: ast.CallExprSuffix['args'][number] } |
         { t: 'index', node: ast.IndexExprSuffix['idx'] }
-        // { t: 'cast', node: ast.CastExpression['expr'] }
-    ),
+        // TODO: { t: 'cast', node: ast.CastExpression['expr'] }
+    );
 
-    promises: ast.PromiseAttachment[],
+    promises: ast.PromiseAttachment[];
 };
 
-export type VerificationResult = {
-    success: true;
-    remarks: {
-        explanation: string;
-        node: AstNode;
-    }[];
-} | {
-    success: false;
+export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
 
-    explanation: string;
+export type VerificationResult = (
+    {
+        verifiable: Verifiable;
+    } & ({
+        success: true;
+        remarks: {
+            explanation: string;
+            node: AstNode;
+        }[];
+    } | {
+        success: false;
 
-    counterExampleTrace: {
         explanation: string;
-        value: ParsedZ3Value;
-        node: AstNode;
-        // TODO: examples
-    }[];
-};
+
+        counterExampleTrace: {
+            explanation: string;
+            value: ParsedZ3Value;
+            node: AstNode;
+            // TODO: examples
+        }[];
+    })
+);
 
 export interface VerificationService {
     getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[];
-
-    // TODO: up to verification point
-    buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable;
-
-    executeVerifiable(ver: Verifiable): Promise<VerificationResult>;
+    buildVerifiable(vp: VerificationPoint): Verifiable;
+    executeVerifiable(ver: Verifiable, options?: ExecuteVerifiableOptions): Promise<VerificationResult>;
 }
 
-export class UncachedVerificationService implements VerificationService {
+export type ExecuteVerifiableOptions = {
+    cancelToken?: CancellationToken;
+    timeout?: number;
+};
+
+type ImmVP = Omit<VerificationPoint, 'fn'>;
+
+class VerificationPointBuilder {
 
     private readonly services: PromiseLangServices;
-    private Z3Context?: Awaited<ReturnType<typeof Z3init>>;
-
-    private structTypesDeclared: WorkspaceCache<ast.StructDeclaration, ReturnType<typeof this.declareStructType>>;
 
     constructor(services: PromiseLangServices) {
-        this.structTypesDeclared = new WorkspaceCache(services.shared);
         this.services = services;
     }
 
-    async executeVerifiable(ver: Verifiable): Promise<VerificationResult> {
-        this.Z3Context ??= await Z3init();
-        this.Z3Context.setParam('proof', true);
-
-        const ctx = new this.Z3Context.Context('promise-lang');
-        const solver = new ctx.Solver();
-        solver.fromString(ver);
-        const res = await solver.check();
-
-        if (res === 'sat') {
-            const counterExampleTrace: (VerificationResult & { success: false; })['counterExampleTrace'] = [];
-
-            const model = solver.model();
-            for (const decl of model.decls()) {
-                const parsed = this.parseZ3Value(ctx, model.get(decl));
-
-                if (parsed === null)
-                    continue;
-
-                const name = decl.name().toString();
-                const node = this.declareVarDecls.get(name);
-                if (!node)
-                    continue;
-
-                const formatted = JSON.stringify(parsed, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
-                counterExampleTrace.push({
-                    explanation: `Counterexample for ${name}, value: ${formatted}`,
-                    value: parsed,
-                    node,
-                });
-            }
-
-            return {
-                explanation: 'Verification failed',
-                counterExampleTrace,
-                success: false,
-            };
-        } else {
-            return {
-                success: true,
-                remarks: [],
-            };
-        }
-    }
-
-    private getVP4CallExprSuffix(e: ast.CallExprSuffix): VerificationPoint[] {
+    private getVP4CallExprSuffix(e: ast.CallExprSuffix): ImmVP[] {
         const t = this.services.TypeService.getExpressionType(e.$container.left);
-        const vps: VerificationPoint[] = [];
+        const vps: ImmVP[] = [];
 
         if (!isFunctionTy(t))
             return vps;
@@ -124,10 +90,11 @@ export class UncachedVerificationService implements VerificationService {
 
             vps.push({ point: { t: 'param', node: e.args[i] }, promises: param.promises, });
         }
+
         return vps;
     }
 
-    private getVP4IndexExprSuffix(e: ast.IndexExprSuffix): VerificationPoint[] {
+    private getVP4IndexExprSuffix(e: ast.IndexExprSuffix): ImmVP[] {
         const t = this.services.TypeService.getExpressionType(e.$container.left);
 
         if (!isArrayTy(t))
@@ -145,7 +112,7 @@ export class UncachedVerificationService implements VerificationService {
         }];
     }
 
-    private getVP4BinaryExpr(e: ast.BinaryExpr): VerificationPoint[] | null {
+    private getVP4BinaryExpr(e: ast.BinaryExpr): ImmVP[] | null {
         // TODO: overflow?
         const rt = this.services.TypeService.getExpressionType(e.right);
 
@@ -164,7 +131,7 @@ export class UncachedVerificationService implements VerificationService {
         return null;
     }
 
-    private getVP4ReturnStmt(e: ast.ReturnStmt, fn: ast.FunctionDefinition): VerificationPoint[] {
+    private getVP4ReturnStmt(e: ast.ReturnStmt, fn: ast.FunctionDefinition): ImmVP[] {
         if (e.expr && (fn.returnTy?.promises.length ?? 0) !== 0) {
             return [{
                 point: { t: 'return', node: e.expr, },
@@ -175,7 +142,7 @@ export class UncachedVerificationService implements VerificationService {
         }
     }
 
-    private getVP4VariableDeclaration(e: ast.VariableDeclaration): VerificationPoint[] {
+    private getVP4VariableDeclaration(e: ast.VariableDeclaration): ImmVP[] {
         // there were no actual promises declared, they're inherited from the RHS
         if (!e.ty)
             return [];
@@ -192,7 +159,7 @@ export class UncachedVerificationService implements VerificationService {
         return [];
     }
 
-    private getVP4AssignmentStmt(e: ast.AssignmentStmt): VerificationPoint[] {
+    private getVP4AssignmentStmt(e: ast.AssignmentStmt): ImmVP[] {
         const t = this.services.TypeService.getExpressionType(e.left);
 
         if (!isErrorTy(t) && t.promises) {
@@ -205,7 +172,7 @@ export class UncachedVerificationService implements VerificationService {
         return [];
     }
 
-    private getVP4StructLiteralMember(e: ast.StructLiteralMember): VerificationPoint[] {
+    private getVP4StructLiteralMember(e: ast.StructLiteralMember): ImmVP[] {
         if (!e.member.ref)
             return [];
 
@@ -221,7 +188,7 @@ export class UncachedVerificationService implements VerificationService {
         return [];
     }
 
-    private getVP4Expression(e: ast.Expression): VerificationPoint[] {
+    private getVP4Expression(e: ast.Expression): ImmVP[] {
 
         if (ast.isBinaryExpr(e)) {
             const vps = this.getVP4BinaryExpr(e);
@@ -243,7 +210,7 @@ export class UncachedVerificationService implements VerificationService {
         return [];
     }
 
-    private getVP4AstNode(e: AstNode, fn: ast.FunctionDefinition): VerificationPoint[] {
+    private getVP4AstNode(e: AstNode, fn: ast.FunctionDefinition): ImmVP[] {
         if (ast.isCallExprSuffix(e))
             return this.getVP4CallExprSuffix(e);
 
@@ -274,14 +241,95 @@ export class UncachedVerificationService implements VerificationService {
         return AstUtils.streamAllContents(fn)
             .filter(n => AstUtils.getContainerOfType(n, ast.isFunctionDefinition) === fn)
             .flatMap(n => this.getVP4AstNode(n, fn))
+            .map(vp => ({ ...vp, fn, }))
             .toArray();
+    }
+}
+
+type StructTypeDeclared = {
+    name: string;
+    decl: string;
+    constructor: string;
+};
+
+class VerifiableBuilder {
+
+    private readonly vp: VerificationPoint;
+    private readonly services: PromiseLangServices;
+
+    private readonly structDecls: Map<ast.StructDeclaration, StructTypeDeclared> = new Map();
+    private readonly fnDecls: Map<ast.Callable, string> = new Map();
+
+    // declaration => last ssa name
+    private readonly varSsaNames: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string> = new Map();
+    private readonly varNames: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration> = new Map();
+
+    private readonly vpStmt;
+    private vpReached = false;
+
+    constructor(services: PromiseLangServices, vp: VerificationPoint) {
+        this.vpStmt = AstUtils.getContainerOfType(vp.point.node, ast.isStatement);
+        this.services = services;
+        this.vp = vp;
+    }
+
+    public buildVerifiable(): Verifiable {
+        const fn = this.vp.fn;
+        if (fn.stmts === 'native')
+            return { fn, smtLib: `(assert true)`, varNames: new Map(), };
+
+        let params = '';
+        for (const p of fn.parameters) {
+            params += `${this.declareVar(p)}\n`;
+        }
+
+        let stmts = '';
+        for (const stmt of fn.stmts.stmts) {
+            if (ast.isDeclaration(stmt))
+                continue;
+
+            const verifiable = this.stmtToSmtLib(stmt, undefined);
+            if (!verifiable)
+                continue;
+
+            stmts += `(assert ${verifiable})\n`;
+
+            if (this.vpReached)
+                break;
+        }
+
+        let decls = '';
+        for (const decl of this.structDecls.values()) {
+            decls += `${decl.decl}\n`;
+        }
+
+        for (const decl of this.fnDecls.values()) {
+            decls += `${decl}\n`;
+        }
+
+        return { fn, smtLib: `${decls}\n${params}\n${stmts}`, varNames: this.varNames, };
     }
 
     private stmtToSmtLib(
         stmt: ast.Statement,
-        variables: Map<ast.ReferableDecl, string>,
         promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
     ): string | null {
+        if (stmt === this.vpStmt) {
+            this.vpReached = true;
+
+            const subject = this.exprToSmtLib(this.vp.point.node, undefined);
+            if (!subject)
+                return null;
+
+            let asserts = '';
+
+            for (const p of this.vp.promises) {
+                asserts += ` (not ${this.applyPromise(p, subject)})`;
+            }
+
+            return this.vp.promises.length > 1 ? `(and${asserts})` : asserts.trimStart();
+        }
+
         if (ast.isBlockStmt(stmt)) {
             let s = '';
 
@@ -289,7 +337,7 @@ export class UncachedVerificationService implements VerificationService {
                 if (ast.isDeclaration(st))
                     continue;
 
-                const verifiable = this.stmtToSmtLib(st, variables, promise);
+                const verifiable = this.stmtToSmtLib(st, promise);
                 if (!verifiable)
                     return null;
 
@@ -300,59 +348,41 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isAssignmentStmt(stmt)) {
-            const t = this.services.TypeService.getExpressionType(stmt.left);
+            if (promise)
+                throw new Error('no variable declarations in promises');
 
-            if (isErrorTy(t) || !t.promises)
-                return null;
-
-            const val = this.exprToSmtLib(variables, stmt.val, promise);
-            if (!val)
-                return null;
-
-            if (ast.isElementReferenceExpr(stmt.left) && stmt.left.element.ref) {
-                variables.set(stmt.left.element.ref, val);
-            }
-
-            return `(= ${val} ${this.exprToSmtLib(variables, stmt.left, promise)})`;
+            return this.assignVar(stmt);
         }
 
         if (ast.isVariableDeclaration(stmt)) {
-            if (!stmt.initial || !stmt.ty)
-                return null;
+            if (promise)
+                throw new Error('no variable declarations in promises');
 
-            this.getUniqueName(stmt, variables);
-
-            const t = this.services.TypeService.getReferableDeclType(stmt);
-
-            if (isErrorTy(t) || !t.promises)
-                return null;
-
-            const val = this.exprToSmtLib(variables, stmt.initial, promise);
-            if (!val)
-                return null;
-
-            variables.set(stmt, val);
-
-            return `(= ${val} ${this.exprToSmtLib(variables, stmt.initial, promise)})`;
+            return this.declareVar(stmt);
         }
 
         if (ast.isExpressionStmt(stmt)) {
-            return this.exprToSmtLib(variables, stmt.expr, promise);
+            return this.exprToSmtLib(stmt.expr, promise);
         }
 
         if (ast.isReturnStmt(stmt) && stmt.expr) {
-            return `(= ${RETURN_VAR} ${this.exprToSmtLib(variables, stmt.expr, promise)})`;
+            throw new Error('return statements should never be reached');
+            // return `(= ${RETURN_VAR} ${this.exprToSmtLib(stmt.expr, promise)})`;
         }
 
         if (ast.isIfStmt(stmt)) {
-            const cond = this.exprToSmtLib(variables, stmt.condition, promise);
+            const cond = this.exprToSmtLib(stmt.condition, promise);
             if (cond === null)
                 return null;
 
-            let s = `(=> ${cond} ${this.stmtToSmtLib(stmt.block, variables, promise)})`;
+            const body = this.stmtToSmtLib(stmt.block, promise);
+            if (body === null)
+                return null;
+
+            let s = `(and ${cond} ${body})`;
 
             if (stmt.else) {
-                s = `(and ${s} (=> (not ${cond}) ${this.stmtToSmtLib(stmt.else, variables, promise)}))`;
+                s = `(or ${s} (and (not ${cond}) ${body}))`;
             }
 
             return s;
@@ -361,83 +391,99 @@ export class UncachedVerificationService implements VerificationService {
         return null;
     }
 
-    public buildVerifiable(fn: ast.FunctionDefinition, upTo: VerificationPoint): Verifiable {
-        if (fn.stmts === 'native')
-            return `(assert true)`;
+    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration): string | null {
+        const t = this.services.TypeService.getReferableDeclType(stmt);
+        if (isErrorTy(t))
+            return null;
 
-        // not enough semantically
-        // const ctrlFlowGrph = this.services.ControlFlowService.build(fn.stmts, upTo);
+        // TODO: better name
+        const name = `${stmt.name}@${stmt.$cstNode?.range.start.line}_${stmt.$cstNode?.range.start.character}`;
+        this.varSsaNames.set(stmt, name);
+        this.varNames.set(name, stmt);
 
-        const variables = new Map<ast.ReferableDecl, string>();
+        const decl = `(declare-const ${name} ${this.typeToSmtTy(t)})`;
 
-        let s = '';
-        let asserts = '';
-        for (const p of fn.parameters) {
-            const n = this.getUniqueName(p, variables);
-            s += this.declareVarDecl(p, n, this.services.TypeService.getReferableDeclType(p)) + '\n';
+        let promises;
+        if (t.promises && t.promises.length > 0) {
+            promises = '';
 
-            for (const pr of p.ty.promises) {
-                asserts += `(assert ${this.applyPromise(variables, pr, n)})\n`;
+            for (const p of t.promises) {
+                const a = this.applyPromise(p, name);
+                if (!a)
+                    return null;
+
+                promises += ` ${a}`;
             }
+
+            promises = t.promises.length > 1 ? `(and${promises})` : promises.trimStart();
         }
 
-        if (fn.returnTy) {
-            const returnTy = this.services.TypeService.getTySpecType(fn.returnTy);
+        if (ast.isVariableDeclaration(stmt)) {
+            const rhs = this.exprToSmtLib(stmt.initial, undefined);
+            if (!rhs)
+                return null;
 
-            // TODO: must be unique
-            s += this.declareVarDecl(undefined, RETURN_VAR, returnTy) + '\n';
+            const initialization = `(= ${name} ${rhs})`;
+
+            return `(and ${decl} ${initialization} ${promises})`;
+        } else {
+            return `${decl}${promises ? `\n(assert ${promises})` : ''}`;
         }
-
-        for (const stmt of fn.stmts.stmts) {
-            if (ast.isDeclaration(stmt))
-                continue;
-
-            const verifiable = this.stmtToSmtLib(stmt, variables, undefined);
-            if (!verifiable)
-                continue;
-
-            s += `(assert ${verifiable})\n`;
-        }
-
-        let decls = '';
-        // FIXME: this is bad
-        // @ts-expect-error
-        for (const decl of this.structTypesDeclared.cache.values()) {
-            decls += `${decl.decl}\n`;
-        }
-
-        for (const vp of this.getVerificationPoints(fn)) {
-            // TODO: range check
-
-            const subject = this.exprToSmtLib(variables, vp.point.node, undefined);
-            if (!subject)
-                continue;
-
-            for (const p of vp.promises) {
-                asserts += `(assert (not ${this.applyPromise(variables, p, subject)}))\n`;
-            }
-        }
-
-        return `${decls}\n${s}\n${asserts}`;
     }
 
-    // private promiseToLambda(variables: Map<ast.ReferableDecl, string>, p: ast.PromiseAttachment, promiseSubject?: string): string | null {
-    //     if (ast.isAnonymPromiseAttachment(p.attachment)) {
-    //         return `(lambda (${promiseSubject}) ${})`;
-    //     }
+    private assignVar(stmt: ast.AssignmentStmt): string | null {
 
-    //     return null;
-    // }
+        const t = this.services.TypeService.getExpressionType(stmt.left);
+
+        if (isErrorTy(t))
+            return null;
+
+        if (ast.isElementReferenceExpr(stmt.left) && (ast.isVariableDeclaration(stmt.left.element.ref) || ast.isParameterDeclaration(stmt.left.element.ref))) {
+            const oldName = this.varSsaNames.get(stmt.left.element.ref);
+            if (!oldName)
+                throw new Error('SSA name not found for variable declaration or parameter declaration');
+
+            const rhs = this.exprToSmtLib(stmt.val, undefined);
+            if (!rhs)
+                return null;
+
+            const newVarName = `${oldName}$`;
+
+            this.varSsaNames.set(stmt.left.element.ref, newVarName);
+            this.varNames.set(newVarName, stmt.left.element.ref);
+
+            const decl = `(declare-const ${newVarName} ${this.typeToSmtTy(t)})`;
+            const initialization = `(= ${newVarName} ${rhs})`;
+
+            let promises = '';
+            if (t.promises && t.promises.length > 0) {
+                for (const p of t.promises) {
+                    const a = this.applyPromise(p, newVarName);
+                    if (!a)
+                        return null;
+
+                    promises += ` ${a}`;
+                }
+
+                promises = t.promises.length > 1 ? `(and${promises})` : promises.trimStart();
+            }
+
+            return `(and ${decl} ${initialization} (and${promises}))`;
+        }
+
+        // TODO: handle more complex lhs
+
+        return null;
+    }
 
     private applyPromise(
-        variables: Map<ast.ReferableDecl, string>,
         p: ast.PromiseAttachment,
         subject: string,
     ): string | null {
         if (ast.isAnonymPromiseAttachment(p)) {
             // TODO: types...?
             // @ts-expect-error something...
-            return this.exprToSmtLib(variables, p.expr, { subject, args: new Map(), });
+            return this.exprToSmtLib(p.expr, { subject, args: new Map(), });
         } if (ast.isNamedPromiseAttachment(p.attachment)) {
 
             const a = p.attachment;
@@ -447,42 +493,18 @@ export class UncachedVerificationService implements VerificationService {
                 args: new Map(params ? a.args.map((e, i) => [params[i], e] as const) : []),
                 subject,
             };
-            return this.exprToSmtLib(variables, p.attachment.promise.ref!.expr, promise);
+            return this.exprToSmtLib(p.attachment.promise.ref!.expr, promise);
         }
 
         return null;
     }
 
-    private declareVarDecls = new Map<string, ast.ReferableDecl>();
-
-    private declareVarDecl(decl: ast.ReferableDecl | undefined, name: string, t: Type): string {
-        if (isErrorTy(t))
-            throw new Error('cannot declare variable of error type');
-
-        if (decl)
-            this.declareVarDecls.set(name, decl);
-
-        return `(declare-const ${name} ${this.typeToSmtTy(t)})`;
-    }
-
-    private getUniqueName(decl: ast.ReferableDecl, variables: Map<ast.ReferableDecl, string>) {
-        let n = decl.name;
-        const existingNames = new Set(variables.values());
-        while (existingNames.has(n))
-            n = `${n}_`;
-
-        variables.set(decl, n);
-
-        return n;
-    }
-
     public unaryExprToSmtLib(
-        variables: Map<ast.ReferableDecl, string>,
         expr: ast.PrefixUnaryExpr,
         promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
     ): string | null {
         const innerT = this.services.TypeService.getExpressionType(expr);
-        const inner = this.exprToSmtLib(variables, expr.expr, promise);
+        const inner = this.exprToSmtLib(expr.expr, promise);
 
         if (!inner)
             return null;
@@ -508,12 +530,11 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     public binaryExprToSmtLib(
-        variables: Map<ast.ReferableDecl, string>,
         expr: ast.BinaryExpr,
         promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
     ): string | null {
-        const l = this.exprToSmtLib(variables, expr.left, promise);
-        const r = this.exprToSmtLib(variables, expr.right, promise);
+        const l = this.exprToSmtLib(expr.left, promise);
+        const r = this.exprToSmtLib(expr.right, promise);
 
         const t = this.services.TypeService.getExpressionType(expr);
 
@@ -584,7 +605,6 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     public literalExprToSmtLib(
-        variables: Map<ast.ReferableDecl, string>,
         expr: ast.Literal,
         promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
     ): string | null {
@@ -618,14 +638,18 @@ export class UncachedVerificationService implements VerificationService {
             if (!expr.ty.ref)
                 return null;
 
-            const constructor = this.structTypesDeclared.get(expr.ty.ref)?.constructor ?? null;
+            // surrounding it with parentheses would result in: invalid function application, arguments missing
+            if (expr.ty.ref.name === 'unit')
+                return 'mk-unit';
+
+            const constructor = this.structDecls.get(expr.ty.ref)?.constructor ?? null;
 
             if (constructor === null)
                 return null;
 
             let hasNull = false;
             const members = expr.members.map(m => {
-                const v = this.exprToSmtLib(variables, m.value, promise);
+                const v = this.exprToSmtLib(m.value, promise);
                 if (!v) {
                     hasNull = true;
                     return null;
@@ -640,6 +664,9 @@ export class UncachedVerificationService implements VerificationService {
             return `(${constructor} ${(members as string[]).join(' ')})`;
         }
 
+        // TODO: ArrayLiteral
+        // TODO: StringLiteral
+
         return null;
     }
 
@@ -652,17 +679,16 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     public exprToSmtLib(
-        variables: Map<ast.ReferableDecl, string>,
         expr: ast.Expression,
-        promise?: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; },
+        promise: { subject: string; args: Map<ast.ReferableDecl, ast.Expression>; } | undefined,
     ): string | null {
 
         if (ast.isPrefixUnaryExpr(expr)) {
-            return this.unaryExprToSmtLib(variables, expr, promise);
+            return this.unaryExprToSmtLib(expr, promise);
         }
 
         if (ast.isBinaryExpr(expr)) {
-            return this.binaryExprToSmtLib(variables, expr, promise);
+            return this.binaryExprToSmtLib(expr, promise);
         }
 
         if (ast.isArraySizeExpression(expr)) {
@@ -670,7 +696,7 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isLiteral(expr)) {
-            return this.literalExprToSmtLib(variables, expr, promise);
+            return this.literalExprToSmtLib(expr, promise);
         }
 
         if (ast.isPromiseSubjectReference(expr)) {
@@ -678,18 +704,28 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isElementReferenceExpr(expr)) {
-            if (!expr.element.ref)
+            const ref = expr.element.ref;
+
+            if (!ref)
                 return null;
 
-            const v = variables.get(expr.element.ref);
+            if (ast.isStructMemberDeclaration(ref)) {
+                throw new Error('struct member references are handled in postfix expressions, not here');
+            }
+
+            if (ast.isCallable(ref)) {
+                return this.fnDecls.get(ref) ?? this.declareFn(ref);
+            }
+
+            const p = promise?.args.get(ref);
+            if (p)
+                return this.exprToSmtLib(p, promise)
+
+            const v = this.varSsaNames.get(ref);
             if (v)
                 return v;
 
-            const p = promise?.args.get(expr.element.ref);
-            if (!p)
-                return null;
-
-            return this.exprToSmtLib(variables, p, promise)
+            return null;
         }
 
         if (ast.isPostfixExpr(expr)) {
@@ -697,7 +733,7 @@ export class UncachedVerificationService implements VerificationService {
                 if (!expr.suffix.member.ref)
                     return null;
 
-                const left = this.exprToSmtLib(variables, expr.left, promise);
+                const left = this.exprToSmtLib(expr.left, promise);
                 if (!left)
                     return null;
 
@@ -708,14 +744,14 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ast.isPromiseCheckExpr(expr)) {
-            const v = this.exprToSmtLib(variables, expr.var, promise);
+            const v = this.exprToSmtLib(expr.var, promise);
             if (!v)
                 return null;
 
             let s = '';
 
             for (const p of expr.promises) {
-                const a = this.applyPromise(variables, p, v);
+                const a = this.applyPromise(p, v);
                 if (a === null)
                     return null;
 
@@ -725,7 +761,7 @@ export class UncachedVerificationService implements VerificationService {
             // extra space
             s = s.trimEnd();
 
-            return `(and ${s})`;
+            return expr.promises.length > 1 ? `(and ${s})` : s;
         }
 
         return null;
@@ -766,8 +802,6 @@ export class UncachedVerificationService implements VerificationService {
                 return exhaust;
         }
 
-        // v = `(declare-const ${name} ${v})`;
-
         return v;
     }
 
@@ -785,19 +819,40 @@ export class UncachedVerificationService implements VerificationService {
             return this.primitiveTypeToSmtTy(t);
 
         let tName;
-        const structDeclared = this.structTypesDeclared.get(t.ref);
+        const structDeclared = this.structDecls.get(t.ref);
         if (structDeclared) {
             tName = structDeclared.name;
         } else {
             const st = this.declareStructType(t.ref);
-            this.structTypesDeclared.set(t.ref, st);
+            this.structDecls.set(t.ref, st);
             tName = st.name;
         }
 
         return tName;
     }
 
-    private declareStructType(ref: ast.StructDeclaration): { name: string; decl: string; constructor: string } {
+    // private declarePromiseAsFn(p: ast.PromiseAttachment): string | null {
+    //     if (ast.isNamedPromiseAttachment(p.attachment)) {
+    //         const pp = p.attachment.promise.ref;
+    //         if (!pp)
+    //             return null;
+
+    //         const args = new Map(pp.parameters.map(p => [p, p.name] as const));
+    //         const argsDef = pp.parameters.map(p => `(${p.name} ${this.typeToSmtTy(this.services.TypeService.getReferableDeclType(p))})`).join(' ');
+    //         return `(define-fun ${pp.name} (${argsDef}) Bool ${this.exprToSmtLib(pp.expr, args)})`;
+    //     } else {
+    //         const sLine = p.attachment.$cstNode?.range.start.line;
+    //         const sChar = p.attachment.$cstNode?.range.start.character;
+    //         if (!sLine || !sChar)
+    //             return null;
+
+    //         const name = `${this.vp.fn.name}@L${sLine}_${sChar}`;
+
+    //         return `(define-fun ${name} () Bool ${this.exprToSmtLib(p.attachment.expr, { subject: '', args: new Map(), })})`;
+    //     }
+    // }
+
+    private declareStructType(ref: ast.StructDeclaration): StructTypeDeclared {
         const name = ref.name;
 
         const members = ref.members.map(m =>
@@ -814,6 +869,138 @@ export class UncachedVerificationService implements VerificationService {
             decl,
             name,
         };
+    }
+
+    private declareFn(ref: ast.Callable): string {
+        const params = ref.parameters.map(p => this.typeToSmtTy(this.services.TypeService.getReferableDeclType(p)));
+
+        const ret = this.typeToSmtTy(
+            ast.isFunctionDefinition(ref) ?
+                (ref.returnTy ? this.services.TypeService.getTySpecType(ref.returnTy) : this.services.TypeService.builtins.all.unit) :
+                this.services.TypeService.builtins.all.bool
+        );
+
+        this.fnDecls.set(ref, `(declare-fun ${ref.name} (${params.join('')}) ${ret})`);
+
+        return ref.name;
+    }
+}
+
+export class UncachedVerificationService implements VerificationService {
+
+    private readonly services: PromiseLangServices;
+
+    private z3Api?: Awaited<ReturnType<typeof Z3init>>;
+
+    constructor(services: PromiseLangServices) {
+        this.services = services;
+
+        Z3init().then(api => {
+            this.z3Api = api;
+        }).catch(err => {
+            // @ts-ignore console exists...
+            console.error('Failed to initialize Z3 API:', err);
+        });
+    }
+
+    getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
+        return new VerificationPointBuilder(this.services).getVerificationPoints(fn);
+    }
+
+    public buildVerifiable(vp: VerificationPoint): Verifiable {
+        return new VerifiableBuilder(this.services, vp).buildVerifiable();
+    }
+
+    async executeVerifiable(verifiable: Verifiable, options?: ExecuteVerifiableOptions): Promise<VerificationResult> {
+        if (!this.z3Api)
+            throw new Error('Z3 API not initialized');
+
+        const ctx = new this.z3Api.Context('promise-lang');
+        const solver = new ctx.Solver();
+
+        if (options?.timeout !== undefined)
+            solver.set('timeout', options.timeout);
+
+        solver.fromString(verifiable.smtLib);
+
+        const res: Awaited<ReturnType<typeof solver.check>> | 'cancel' | { error: any; } = await new Promise((res, _rej) => {
+            if (options?.cancelToken?.isCancellationRequested) {
+                // ctx.interrupt();
+                res('cancel');
+                return;
+            }
+
+            options?.cancelToken?.onCancellationRequested(() => {
+                ctx.interrupt();
+                res('cancel');
+            });
+
+            solver.check().then(res).catch(e => res({ error: e, }));
+        });
+
+        if (res === 'sat') {
+            const counterExampleTrace: (VerificationResult & { success: false; })['counterExampleTrace'] = [];
+
+            const model = solver.model();
+            for (const decl of model.decls()) {
+                const parsed = this.parseZ3Value(ctx, model.get(decl));
+
+                if (parsed === null)
+                    continue;
+
+                const name = decl.name().toString();
+                const node = verifiable.varNames.get(name);
+                if (!node)
+                    continue;
+
+                const formatted = JSON.stringify(parsed, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
+                counterExampleTrace.push({
+                    explanation: `Counterexample for ${name}, value: ${formatted}`,
+                    value: parsed,
+                    node,
+                });
+            }
+
+            return {
+                explanation: 'Verification failed',
+                counterExampleTrace,
+                success: false,
+                verifiable,
+            };
+        } else {
+            if (res === 'cancel') {
+                return {
+                    explanation: 'Verification cancelled',
+                    counterExampleTrace: [],
+                    success: false,
+                    verifiable,
+                };
+            }
+
+            if (typeof res === 'object' && 'error' in res) {
+                return {
+                    explanation: `Verification failed with error: ${res.error}`,
+                    counterExampleTrace: [],
+                    success: false,
+                    verifiable,
+                };
+            }
+
+            if (res === 'unknown') {
+                return {
+                    explanation: 'Verification result unknown',
+                    counterExampleTrace: [],
+                    success: false,
+                    verifiable,
+                };
+            }
+
+            return {
+                success: true,
+                remarks: [],
+                verifiable,
+            };
+        }
     }
 
     private parseZ3Value<N extends string>(ctx: Context<N>, value: FuncInterp<N> | Expr<N>): ParsedZ3Value | null {
@@ -863,7 +1050,3 @@ export class UncachedVerificationService implements VerificationService {
         return null;
     }
 }
-
-export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
-
-// TODO: z3 as job with timeout

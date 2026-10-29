@@ -2,11 +2,12 @@ import { builtinsURI } from '../../../../language/src/workspacemanager.js';
 import { builtinSource } from '../../../../language/src/builtins.js';
 import { createPromiseLangServices } from 'promise-lang-language';
 import * as ast from '../../../../language/out/generated/ast.js';
+import { Verifiable } from '../../../../language/src/verify.js';
 import { NodeFileSystem } from 'langium/node';
 import { AstUtils, CstUtils } from 'langium';
 import  * as vscode from 'vscode';
 
-export async function buildVerifiable(services?: ReturnType<typeof createPromiseLangServices>['PromiseLang']) {
+export async function buildVerifiable(services?: ReturnType<typeof createPromiseLangServices>['PromiseLang']): Promise<Verifiable | undefined> {
     const editor = vscode.window.activeTextEditor;
 
     if (!editor) {
@@ -53,20 +54,16 @@ export async function buildVerifiable(services?: ReturnType<typeof createPromise
         return;
     }
 
-    return {
-        verifiable: services.VerificationService.buildVerifiable(fn, vp),
-        fn,
-    };
+    return services.VerificationService.buildVerifiable(vp);
 }
 
 export default async function buildVerifiableCommand() {
     const v = await buildVerifiable();
     if (!v) {
+        vscode.window.showErrorMessage('Couldn\'t build verifiable');
         return;
     }
 
-    const html = `<html><body><pre><code>${v.verifiable}</pre></code></body></html>`;
-
-    const wv = vscode.window.createWebviewPanel('', `[${v.fn.name}] Verifiable`, vscode.ViewColumn.Beside);
-    wv.webview.html = html;
+    const doc = await vscode.workspace.openTextDocument({ content: v.smtLib, language: 'smt' });
+    /* const editor = */ await vscode.window.showTextDocument(doc, { preview: false, viewColumn: vscode.ViewColumn.Beside });
 }

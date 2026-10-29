@@ -14,27 +14,29 @@ import { PromiseLangHoverProvider } from './hover-provider.js';
 import { PromiseLangScopeProvider } from './scope-provider.js';
 import { CachedTypeService, TypeService, } from './types.js';
 import { DeepPartial, type Module, inject } from 'langium';
+// import PromiseLangFormatter from './formatter.js';
 
 export type PromiseLangAddedServices = {
-    VerificationService: VerificationService,
-    ControlFlowService: ControlFlowService,
-    ConstEvaluator: ConstEvaluator,
-    TypeService: TypeService,
+    VerificationService: VerificationService;
+    ControlFlowService: ControlFlowService;
+    ConstEvaluator: ConstEvaluator;
+    TypeService: TypeService;
 
     validation: {
-        Validator: PromiseLangValidator,
-    },
+        Validator: PromiseLangValidator;
+    };
 
     references: {
-        ScopeComputation: PromiseLangScopeComputation,
-        ScopeProvider: PromiseLangScopeProvider,
-    },
+        ScopeComputation: PromiseLangScopeComputation;
+        ScopeProvider: PromiseLangScopeProvider;
+    };
 
     lsp: {
-        SemanticTokenProvider: PromiseLangSemanticTokenProvider,
-        InlayHintProvider: PromiseLangInlayHintProvider,
-        HoverProvider: PromiseLangHoverProvider,
-    },
+        SemanticTokenProvider: PromiseLangSemanticTokenProvider;
+        InlayHintProvider: PromiseLangInlayHintProvider;
+        HoverProvider: PromiseLangHoverProvider;
+    };
+
 };
 
 export type PromiseLangServices = LangiumServices & PromiseLangAddedServices;
@@ -58,7 +60,12 @@ export const PromiseLangModule: Module<PromiseLangServices, PartialLangiumServic
         InlayHintProvider: services => new PromiseLangInlayHintProvider(services),
         HoverProvider: services => new PromiseLangHoverProvider(services),
         SignatureHelp: services => new PromiseLangSignatureHelper(services),
+        // Formatter: (/* services */) => new PromiseLangFormatter(/* services */),
     },
+
+    /* documentation: {
+        TODO: DocumentationProvider
+    } */
 };
 
 export type PromiseLangSharedServices = LangiumSharedServices;
@@ -88,8 +95,8 @@ export const PromiseLangSharedModule: Module<PromiseLangSharedServices, DeepPart
  * @returns An object wrapping the shared services and the language-specific services
  */
 export function createPromiseLangServices(context: DefaultSharedModuleContext): {
-    shared: LangiumSharedServices,
-    PromiseLang: PromiseLangServices,
+    shared: LangiumSharedServices;
+    PromiseLang: PromiseLangServices;
 } {
 
     const shared = inject( 
@@ -113,5 +120,5 @@ export function createPromiseLangServices(context: DefaultSharedModuleContext): 
         shared.workspace.ConfigurationProvider.initialized({});
     }
 
-    return { shared, PromiseLang };
+    return { shared, PromiseLang, };
 }
