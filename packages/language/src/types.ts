@@ -422,7 +422,10 @@ class UncachedTypeService implements TypeService {
             if (!attachedPromise.attachment?.promise.ref)
                 return { _ty: 'error' };
 
-            return this.getTySpecType(attachedPromise.attachment.promise.ref.ty);
+            if (ast.isPromiseCheckExpr(attachedPromise.$container))
+                return this.getExpressionType(attachedPromise.$container);
+            else
+                return this.getTySpecType(attachedPromise.$container);
         }
 
         // if (!ast.isAnonymPromiseAttachment(attachedPromise.attachment)) {
