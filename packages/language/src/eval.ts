@@ -1,8 +1,9 @@
 import { BuiltinFloatTypeNames, builtinIntegerTypeNames, builtinSignedIntegerTypeNames, builtinSizeTypeNames, builtinUnsignedIntegerTypeNames } from './builtins.js';
-import * as ast from './generated/ast.js';
+import { parseCharLit, parseFloatLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { isArrayTy, isStructTy } from './types.js';
-import { parseCharLit, parseFloatLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
+import * as ast from './generated/ast.js';
+import { WorkspaceCache } from 'langium';
 
 export type ConstValue =
     ConstBooleanValue |
@@ -350,5 +351,34 @@ export class UncachedConstEvaluator implements ConstEvaluator {
 
         } else
             return null;
+    }
+}
+
+export class CachedConstEvaluator implements ConstEvaluator {
+    private readonly uncached: UncachedConstEvaluator;
+
+    private readonly exprCache: WorkspaceCache<ast.Expression, ConstValue | null>;
+
+    constructor(services: PromiseLangServices) {
+        this.exprCache = new WorkspaceCache(services.shared);
+        this.uncached = new UncachedConstEvaluator(services);
+    }
+
+    evaluateLiteral(l: ast.BooleanLiteral): ConstBooleanValue;
+    evaluateLiteral(l: ast.IntLiteral): ConstIntegerValue;
+    evaluateLiteral(l: ast.FloatLiteral): ConstFloatValue;
+    evaluateLiteral(l: ast.StructLiteral): ConstStructValue;
+    evaluateLiteral(l: ast.ArrayLiteral): ConstArrayValue;
+    evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
+    evaluateLiteral(l: ast.Literal) {
+        return this.exprCache.get(l, () => this.uncached.evaluateLiteral(l)) as ConstValue | null;
+    }
+
+    evaluateArraySizeExpression(e: ast.ArraySizeExpression) {
+        return this.exprCache.get(e, () => this.uncached.evaluateArraySizeExpression(e)) as ConstIntegerValue | null;
+    }
+
+    evaluateConstExpr(e: ast.Expression) {
+        return this.exprCache.get(e, () => this.uncached.evaluateConstExpr(e)) as ConstValue | null;
     }
 }

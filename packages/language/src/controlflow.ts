@@ -1,8 +1,8 @@
 import { PromiseLangServices } from './promise-lang-module.js';
 import { expandToNode, joinToNode } from 'langium/generate';
+import { DocumentSegment, WorkspaceCache } from 'langium';
 import { isConstBooleanValue } from './eval.js';
 import { VerificationPoint } from './verify.js';
-import { DocumentSegment } from 'langium';
 import * as ast from './generated/ast.js';
 
 export type BasicBlockBranch = {
@@ -482,3 +482,36 @@ class ControlFlowGraphBuildHelper {
     // return block;
     // }
 }
+
+export class CachedControlFlowService implements ControlFlowService {
+
+    private readonly uncached: UncachedControlFlowService;
+
+    private readonly cache: WorkspaceCache<ast.BlockStmt, Map<VerificationPoint | null, ControlFlowGraph>>;
+    private readonly nrpCache: WorkspaceCache<ControlFlowGraph, ReturnType<ControlFlowService['getNonReturningPaths']>>;
+
+    constructor(services: PromiseLangServices) {
+        this.uncached = new UncachedControlFlowService(services);
+        this.nrpCache = new WorkspaceCache(services.shared);
+        this.cache = new WorkspaceCache(services.shared);
+    }
+
+    build(stmts: ast.BlockStmt, upTo?: VerificationPoint) {
+        const u = upTo ?? null;
+
+        const map = this.cache.get(stmts, () => new Map());
+
+        const cfg = map.get(u);
+        if (cfg)
+            return cfg;
+
+        const cfgn = this.uncached.build(stmts, upTo);
+        map.set(u, cfgn);
+        return cfgn;
+    }
+
+    getNonReturningPaths(cfg: ControlFlowGraph) {
+        return this.nrpCache.get(cfg, () => this.uncached.getNonReturningPaths(cfg));
+    }
+}
+
