@@ -483,8 +483,8 @@ export class PromiseLangValidator {
                 const verifiable = this.services.VerificationService.buildVerifiable(vp);
                 res = await this.services.VerificationService.executeVerifiable(verifiable, { cancelToken, });
             } catch (e) {
-                accept('error', `error executing verifiable: ${e}`, { node: fn, property: 'name', });
-                return;
+                accept('error', `error executing verifiable of type ${vp.point.t}: ${e}`, { node: vp.point.node });
+                continue;
             }
 
             if (res.success) {
@@ -492,16 +492,28 @@ export class PromiseLangValidator {
                     accept('hint', `promise verified: ${explanation}`, { node: node });
                 }
             } else {
-                const relatedInformation = res.counterExampleTrace.map(({ node, explanation, }) => ({
-                    location: Location.create(AstUtils.getDocument(node).uri.toString(), node.$cstNode!.range),
-                    message: explanation,
-                    // node,
-                }));
+                const vpLoc = Location.create(AstUtils.getDocument(vp.point.node).uri.toString(), vp.point.node.$cstNode!.range);
+                const relatedInformation = [
+                    {
+                        message: `verification point type: ${vp.point.t}`,
+                        location: vpLoc,
+                    },
+
+                    ...vp.promises.map(p => ({
+                        message: `promise: ${p.$cstNode!.text}`,
+                        location: vpLoc,
+                    })),
+
+                    ...res.counterExampleTrace.map(({ node, explanation, }) => ({
+                        location: Location.create(AstUtils.getDocument(node).uri.toString(), node.$cstNode!.range),
+                        message: explanation,
+                    })),
+                ];
 
                 accept('error', res.explanation, {
+                    node: vp.point.node,
                     relatedInformation,
                     property: 'name',
-                    node: fn,
                 });
             }
         }
