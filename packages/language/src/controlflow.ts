@@ -502,8 +502,7 @@ export class CachedControlFlowService implements ControlFlowService {
     }
 
     getNonReturningPaths(cfg: ControlFlowGraph) {
-        // return this.nrpCache.get(cfg, () => this.uncached.getNonReturningPaths(cfg));
-        return this.uncached.getNonReturningPaths(cfg);
+        return this.nrpCache.get(cfg, () => this.uncached.getNonReturningPaths(cfg));
     }
 }
 

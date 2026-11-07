@@ -281,8 +281,10 @@ class VerifiableBuilder {
     private readonly fnDecls: Map<ast.Callable, GeneratorNode> = new Map();
 
     // declaration => last ssa name
-    private readonly varSsaNames: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string> = new Map();
-    private readonly varNames: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration | ast.AssignmentStmt> = new Map();
+    private readonly varToLatestSsaName: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string> = new Map();
+    private readonly ssaNamesToVars: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration | ast.AssignmentStmt> = new Map();
+
+    private readonly ssaScopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string>[] = [];
 
     private readonly varDecls: GeneratorNode[] = [];
 
@@ -290,11 +292,12 @@ class VerifiableBuilder {
     private vpReached = false;
     private retUsed = false;
 
-    private readonly options: Required<BuildVerifiableOptions>;
+    // private readonly options: Required<BuildVerifiableOptions>;
 
     constructor(services: PromiseLangServices, vp: VerificationPoint, options: Required<BuildVerifiableOptions>) {
         this.vpStmt = AstUtils.getContainerOfType(vp.point.node, ast.isStatement);
-        this.options = options;
+        // this.options = options;
+        void options;
         this.srv = services;
         this.vp = vp;
     }
@@ -353,7 +356,7 @@ class VerifiableBuilder {
         );
 
         return {
-            varDecls: this.varNames,
+            varDecls: this.ssaNamesToVars,
             smtLib: toString(gen),
             structDecls,
             fn,
@@ -469,9 +472,29 @@ class VerifiableBuilder {
 
         let s;
         const cond = this.expr(stmt.condition, promise);
+
+        // save ssa before branching
+        const ssaBefore = [...this.varToLatestSsaName.keys()];
+
+        // push the ssa scope stack for the true path
+        this.ssaScopeStack.push(new Map());
         const truePath = this.stmt(stmt.block, promise);
+        const truePathSsaStack = this.ssaScopeStack.pop()!;
+
+        let falsePathSsaStack;
         if (!this.vpReached && stmt.else) {
+            this.ssaScopeStack.push(new Map());
             const falsePath = this.stmt(stmt.else, promise);
+            falsePathSsaStack = this.ssaScopeStack.pop()!;
+
+            // we don't need the true path
+            if (this.vpReached)
+                return expandToNode`
+                    (and ; if false path (true path skipped)
+                        ; inverted condition
+                        (not ${cond})
+
+                        ${falsePath})`;
 
             s = expandToNode`
                 (or ; if else
@@ -496,11 +519,51 @@ class VerifiableBuilder {
                     ${cond}
 
                     ${truePath})`;
+
+            if (this.vpReached)
+                return s;
         }
 
-        // TODO: SSA: merge variables from both branches
+        // SSA: merge variables from both branches
 
-        return s;
+        const scopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string[]> = new Map();
+        for (const [decl, name] of [...truePathSsaStack, ...falsePathSsaStack ?? []]) {
+            const names = scopeStack.get(decl);
+            if (names) {
+                names.push(name);
+            } else {
+                scopeStack.set(decl, [name]);
+            }
+        }
+
+        const merges = [];
+        for (const decl of ssaBefore) {
+            const newNames = scopeStack.get(decl);
+
+            if (!newNames || newNames.length <= 1)
+                continue;
+
+            const newestName = this.varToLatestSsaName.get(decl);
+            const mergedName = `${newestName}$`;
+
+            this.declareVar(decl, mergedName);
+
+            const m = this.ands(
+                newNames.map(newName => expandToNode`
+                    (=
+                        ${mergedName}
+                        ${newName})`),
+                'or'
+            );
+
+            merges.push(m);
+        }
+
+        return expandToNode`
+            ${s}
+
+            ; SSA merge
+            ${joinToNode(merges, { appendNewLineIfNotEmpty: true, })}`;
     }
 
     private blockStmt(stmt: ast.BlockStmt, promise: PromiseInline | undefined): GeneratorNode {
@@ -516,15 +579,20 @@ class VerifiableBuilder {
         return this.ands(ss);
     }
 
-    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration): GeneratorNode {
+    private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration, name: string) {
+        this.varToLatestSsaName.set(decl, name);
+        this.ssaNamesToVars.set(name, decl);
+        this.ssaScopeStack.at(-1)?.set(decl, name);
+    }
+
+    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMergeName: string): GeneratorNode {
         const t = this.srv.TypeService.getReferableDeclType(stmt);
         if (isErrorTy(t))
             throw new Error('Error type found in variable declaration');
 
-        // TODO: better name
-        const name = `${stmt.name}@${stmt.$cstNode?.range.start.line}_${stmt.$cstNode?.range.start.character}`;
-        this.varSsaNames.set(stmt, name);
-        this.varNames.set(name, stmt);
+        // TODO: better name?
+        const name = ssaMergeName ?? `${stmt.name}@${stmt.$cstNode?.range.start.line}_${stmt.$cstNode?.range.start.character}`;
+        this.updateSsa(stmt, name);
 
         let promises;
         if (t.promises && t.promises.length > 0) {
@@ -568,15 +636,15 @@ class VerifiableBuilder {
             throw new Error('Error type found in assignment statement');
 
         if (ast.isElementReferenceExpr(stmt.left) && (ast.isVariableDeclaration(stmt.left.element.ref) || ast.isParameterDeclaration(stmt.left.element.ref))) {
-            const oldName = this.varSsaNames.get(stmt.left.element.ref);
+            const v = stmt.left.element.ref;
+            const oldName = this.varToLatestSsaName.get(v);
             if (!oldName)
                 throw new Error('SSA name not found for variable declaration or parameter declaration');
 
             const rhs = this.expr(stmt.val, undefined);
             const newVarName = `${oldName}$`;
 
-            this.varSsaNames.set(stmt.left.element.ref, newVarName);
-            this.varNames.set(newVarName, stmt);
+            this.updateSsa(v, newVarName);
 
             let promises;
             if (t.promises && t.promises.length > 0) {
@@ -998,7 +1066,7 @@ class VerifiableBuilder {
         if (p)
             return this.expr(p, promise)
 
-        const v = this.varSsaNames.get(ref);
+        const v = this.varToLatestSsaName.get(ref);
         if (v)
             return expandToNode`${v}`;
 

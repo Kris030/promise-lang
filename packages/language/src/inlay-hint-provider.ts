@@ -3,9 +3,9 @@ import { AbstractInlayHintProvider, InlayHintAcceptor } from "langium/lsp";
 import { PromiseLangServices } from "./promise-lang-module.js";
 import { InlayHintKind, } from "vscode-languageserver";
 import { AstNode, AstUtils, CstUtils } from "langium";
+import { VerificationPoint } from "./verify.js";
 import { typeToString } from "./types.js";
 import * as ast from "./generated/ast.js";
-import { VerificationPoint } from "./verify.js";
 
 export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
 
