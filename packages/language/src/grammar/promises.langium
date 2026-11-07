@@ -9,7 +9,7 @@ PromiseAttachment returns PromiseAttachment:
 
 NamedPromiseAttachment returns NamedPromiseAttachment:
     promise=[NamedPromiseDeclaration:ID]
-    
+
     ArgumentExpressionList?
 ;
 

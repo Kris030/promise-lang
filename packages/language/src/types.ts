@@ -433,9 +433,10 @@ class UncachedTypeService implements TypeService {
         //     void exhaust;
         // }
 
-        return ast.isPromiseCheckExpr(attachedPromise.$container) ?
-            this.getExpressionType(attachedPromise.$container.var) :
-            this.getTySpecType(attachedPromise.$container);
+        if (ast.isPromiseCheckExpr(attachedPromise.$container))
+            return this.getExpressionType(attachedPromise.$container.var);
+
+        return this.getTySpecType(attachedPromise.$container);
     }
 
     private getLiteralType(e: ast.Literal): Type {
@@ -563,7 +564,6 @@ export class CachedTypeService extends UncachedTypeService {
 
     public override getExpressionType(expr: ast.IntLiteral): PrimitiveType<BuiltinIntegerTypeNames>;
     public override getExpressionType(expr: ast.FloatLiteral): PrimitiveType<BuiltinFloatTypeNames>;
-    public override getExpressionType(expr: ast.Expression): Type;
 
     public override getExpressionType(expr: ast.Expression): Type {
         return this.exprTypeCache.get(expr, () => super.getExpressionType(expr));
@@ -629,10 +629,13 @@ export function typeToString(ty: Type): string {
         else
             return `[${typeToString(ty.elem)}]${promises}`;
     } else if (isFunctionTy(ty)) {
-        let s = `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}${promises}`;
+        let s = `(${ty.params.map(typeToString).join(', ')}) -> ${typeToString(ty.ret)}`;
 
         if (ty.effectful)
             s = `eff ${s}`;
+
+        if (promises !== '')
+            s = `(${s})${promises}`;
 
         return s;
     } else {

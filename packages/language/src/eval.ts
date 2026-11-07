@@ -36,6 +36,7 @@ export type ConstFloatValue = {
 
     type: BuiltinFloatTypeNames;
 
+    neg: boolean;
     whole: number;
     frac: number;
 };
@@ -71,8 +72,8 @@ const integerC = (val: number): ConstIntegerValue => ({
     _vty: 'integer', val,
 });
 
-const floatC = (type: BuiltinFloatTypeNames, whole: number, frac: number): ConstFloatValue => ({
-    _vty: 'float', type, whole, frac,
+const floatC = (type: BuiltinFloatTypeNames, whole: number, frac: number, neg: boolean): ConstFloatValue => ({
+    _vty: 'float', type, whole, frac, neg,
 });
 
 function checkNeq(l: ConstValue, r: ConstValue): boolean {
@@ -157,7 +158,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
             );
         } else if (ast.isFloatLiteral(e)) {
             const f = parseFloatLit(e);
-            return floatC(f.type, f.whole, f.frac);
+            return floatC(f.type, f.whole, f.frac, f.neg);
         } else if (ast.isArrayLiteral(e)) {
             const a = e.elements.map(el => this.evaluateConstExpr(el));
             if (a.includes(null))

@@ -1,5 +1,5 @@
 import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames } from './builtins.js';
-import { type VerificationPoint } from './verify.js';
+import { GeneratedPromiseAttachment, type VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
 
 // @ts-ignore
@@ -13,14 +13,16 @@ export const parseIntLit = (il: ast.IntLiteral): {
     num: number;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as an int literal
-    const [_, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)!;
+    const [_, neg, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)!;
 
     if (!num)
         throw Error('int lit unmatched??');
 
+    const n = Number(num);
+
     return {
         intType: (type as BuiltinIntegerTypeNames | undefined) ?? 'i32',
-        num: Number(num),
+        num: neg !== undefined ? -n : n,
     };
 };
 
@@ -28,16 +30,19 @@ export const parseFloatLit = (fl: ast.FloatLiteral): {
     type: BuiltinFloatTypeNames;
     whole: number;
     frac: number;
+    neg: boolean;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as a float literal
-    const [_, whole1, frac, type1, whole2, type2] = ast.PromiseLangTerminals.FloatLiteralTerm.exec(fl.val)!;
+    const [_, neg1, whole1, frac, type1, neg2, whole2, type2] = ast.PromiseLangTerminals.FloatLiteralTerm.exec(fl.val)!;
 
     const whole = whole1 ?? whole2;
+    const neg = neg1 !== undefined || neg2 !== undefined;
 
     return {
         type: ((type1 ?? type2) as BuiltinFloatTypeNames | undefined) ?? 'f32',
         whole: Number(whole),
         frac: Number(frac ?? 0),
+        neg,
     };
 };
 
@@ -124,7 +129,9 @@ export const getVerificationPointPreLabeler = (v: VerificationPoint, escaped: bo
     const lt = escaped ? '&lt;' : '<';
     const gt = escaped ? '&gt;' : '>';
 
-    return `${lt}${v.promises.map(p => p.$cstNode?.text).join(' ')}${gt}`;
+    const ps = v.promises.map(promiseToString).join(' ');
+
+    return `${lt}${ps}${gt}`;
 };
 
 export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: boolean): string => {
@@ -132,6 +139,23 @@ export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: b
     const gt = escaped ? '&gt;' : '>';
 
     return `${lt}/${gt}`;
+};
+
+export function promiseToString(p: ast.PromiseAttachment | GeneratedPromiseAttachment): string {
+    if ('$type' in p)
+        return p.$cstNode?.text ?? '[NO TEXT]';
+
+    const k = p.kind;
+
+    switch (k) {
+        case 'index-in-range': return `{ $ < ${(p.size ? `${p.size}usize` : `array_size(${p.array.$cstNode?.text})`)} }`;
+
+        case 'div-by-zero': return `{ $ != ${zero(p.type)} }`;
+
+        default:
+            const _exhaust: never = k;
+            return _exhaust;
+    }
 };
 
 export const zero = <T extends BuiltinNumericTypeNames>(numT: T): `0${T}` => `0${numT}`;

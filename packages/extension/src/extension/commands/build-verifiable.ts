@@ -1,13 +1,24 @@
+import { VpProvided } from '../../../../language/src/inlay-hint-provider.js';
 import { builtinsURI } from '../../../../language/src/workspacemanager.js';
+import { VerificationPoint } from '../../../../language/src/verify.js';
 import { builtinSource } from '../../../../language/src/builtins.js';
 import { createPromiseLangServices } from 'promise-lang-language';
 import * as ast from '../../../../language/out/generated/ast.js';
-import { Verifiable } from '../../../../language/src/verify.js';
 import { NodeFileSystem } from 'langium/node';
 import { AstUtils, CstUtils } from 'langium';
-import  * as vscode from 'vscode';
+import * as vscode from 'vscode';
 
-export async function buildVerifiable(services?: ReturnType<typeof createPromiseLangServices>['PromiseLang']): Promise<Verifiable | undefined> {
+type VPos = {
+    uri: vscode.Uri;
+    pos: vscode.Position;
+    offset: number;
+    type?: VerificationPoint['point']['t'];
+};
+
+async function getVP(
+    vpPos?: VPos,
+    services?: ReturnType<typeof createPromiseLangServices>['PromiseLang'],
+): Promise<VerificationPoint | undefined> {
     const editor = vscode.window.activeTextEditor;
 
     if (!editor) {
@@ -15,11 +26,22 @@ export async function buildVerifiable(services?: ReturnType<typeof createPromise
         return;
     }
 
+    vpPos ??= {
+        uri: editor.document.uri,
+        pos: editor.selection.start,
+        offset: editor.document.offsetAt(editor.selection.start),
+    };
+
     if (!services)
         services = createPromiseLangServices(NodeFileSystem).PromiseLang;
 
     const builtinsDoc = services.shared.workspace.LangiumDocuments.createDocument(builtinsURI, builtinSource);
-    const editorDoc = services.shared.workspace.LangiumDocuments.createDocument(editor.document.uri, editor.document.getText());
+    const editorDoc = await services.shared.workspace.LangiumDocuments.getOrCreateDocument(vpPos.uri);
+    if (!editorDoc) {
+        vscode.window.showErrorMessage('Document not found in workspace');
+        return;
+    }
+
     await services.shared.workspace.DocumentBuilder.build([builtinsDoc, editorDoc], { validation: false });
 
     if (!editorDoc.parseResult.value.$cstNode) {
@@ -27,8 +49,7 @@ export async function buildVerifiable(services?: ReturnType<typeof createPromise
         return;
     }
 
-    const offset = editor.document.offsetAt(editor.selection.start);
-    const cst = CstUtils.findLeafNodeBeforeOffset(editorDoc.parseResult.value.$cstNode, offset);
+    const cst = CstUtils.findLeafNodeBeforeOffset(editorDoc.parseResult.value.$cstNode, vpPos.offset);
     if (!cst) {
         vscode.window.showErrorMessage('No CST node found at cursor');
         return;
@@ -45,20 +66,54 @@ export async function buildVerifiable(services?: ReturnType<typeof createPromise
         return;
     }
 
-    const vpr = { start: fn.$cstNode!.range.start, end: cst.range.start };
-    const vp = services.VerificationService.getVerificationPoints(fn)
-        .filter(vp => CstUtils.inRange(vp.point.node.$cstNode!.range, vpr)).at(-1);
+    const vps = services.VerificationService.getVerificationPoints(fn);
+    const vp = vps
+        .filter(vp => {
+            if (vpPos.type !== undefined && vpPos.type !== vp.point.t)
+                return false;
+
+            const r = vp.point.node.$cstNode!.range;
+
+            const range = new vscode.Range(
+                r.start.line, r.start.character,
+                r.end.line, r.end.character,
+            );
+
+            return range.contains(vpPos.pos);
+        })
+        .at(-1);
 
     if (!vp) {
         vscode.window.showInformationMessage('No verification points');
         return;
     }
 
-    return services.VerificationService.buildVerifiable(vp);
+    return vp;
 }
 
-export default async function buildVerifiableCommand() {
-    const v = await buildVerifiable();
+export default async function buildVerifiableCommand(vpProvided?: VpProvided) {
+    // const simplified = (await vscode.window.showQuickPick(['Yes', 'No'], {
+    //     prompt: 'Simplify the SMT-LIB formula using Z3?',
+    //     placeHolder: 'Yes or No',
+    // })) === 'Yes';
+
+    const options = { simplify: /* simplified */ false };
+
+    const services = createPromiseLangServices(NodeFileSystem).PromiseLang;
+
+    const vPos = vpProvided && {
+        pos: new vscode.Position(vpProvided.pos.line, vpProvided.pos.character),
+        uri: vscode.Uri.parse(vpProvided.uri),
+        offset: vpProvided.offset,
+        type: vpProvided.type,
+    };
+
+    const vp = await getVP(vPos, services);
+
+    if (!vp)
+        return;
+
+    const v = await services.VerificationService.buildVerifiable(vp, options);
     if (!v) {
         vscode.window.showErrorMessage('Couldn\'t build verifiable');
         return;

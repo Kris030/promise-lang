@@ -5,6 +5,7 @@ import { InlayHintKind, } from "vscode-languageserver";
 import { AstNode, AstUtils, CstUtils } from "langium";
 import { typeToString } from "./types.js";
 import * as ast from "./generated/ast.js";
+import { VerificationPoint } from "./verify.js";
 
 export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
 
@@ -55,9 +56,23 @@ export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
                 const a = getVerificationPointPreLabeler(vp, false);
                 const b = getVerificationPointPostLabeler(vp, false);
 
+                const doc = AstUtils.getDocument(vp.point.node);
+
                 acceptor({
                     position: vp.point.node.$cstNode.range.start,
-                    label: a,
+                    label: [{
+                        value: a,
+                        command: {
+                            title: 'Build Verifiable',
+                            command: 'promise-lang.build-verifiable',
+                            arguments: [{
+                                offset: doc.textDocument.offsetAt(vp.point.node.$cstNode.range.start),
+                                pos: { ...vp.point.node.$cstNode.range.start, },
+                                uri: doc.textDocument.uri.toString(),
+                                type: vp.point.t,
+                            } satisfies VpProvided],
+                        },
+                    }],
                     tooltip: a,
                 });
 
@@ -69,3 +84,10 @@ export class PromiseLangInlayHintProvider extends AbstractInlayHintProvider {
         }
     }
 }
+
+export type VpProvided = {
+    uri: string;
+    pos: { line: number; character: number; };
+    offset: number;
+    type: VerificationPoint['point']['t'];
+};

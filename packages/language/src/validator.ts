@@ -4,8 +4,9 @@ import type { PromiseLangServices } from './promise-lang-module.js';
 import { CancellationToken, Location } from 'vscode-languageserver';
 import type { PromiseLangAstType } from './generated/ast.js';
 import { builtinsURI } from './workspacemanager.js';
+import { computeReachable } from './controlflow.js';
 import { BuiltinTypeNames } from './builtins.js';
-import { isConstBooleanValue } from './eval.js';
+import { promiseToString } from './utils.js';
 import * as ast from './generated/ast.js';
 
 export function registerValidationChecks(services: PromiseLangServices) {
@@ -426,25 +427,7 @@ export class PromiseLangValidator {
             const block = ctrlFlowGrph.blocks[toVisit.shift()!];
 
             for (const e of block.branches) {
-                let isReachable;
-
-                if (typeof e.reachable === 'boolean') {
-                    isReachable = e.reachable;
-                } else {
-                    const constRes = this.services.ConstEvaluator.evaluateConstExpr(e.reachable.e);
-
-                    if (constRes) {
-                        if (!isConstBooleanValue(constRes))
-                            throw new Error('ConstEvaluator returned non-boolean value for control flow graph branch reachability???');
-
-                        // XOR
-                        isReachable = constRes.val !== e.reachable.neg;
-                    } else {
-                        // not const evaluable, will find out at runtime
-                        isReachable = true;
-                    }
-                }
-
+                const isReachable = computeReachable(e.reachable, this.services.ConstEvaluator);
                 if (isReachable && !reachable.has(e.to)) {
                     reachable.add(e.to);
                     toVisit.push(e.to);
@@ -478,12 +461,16 @@ export class PromiseLangValidator {
         const vps = this.services.VerificationService.getVerificationPoints(fn);
 
         for (const vp of vps) {
-            let res;
+            let verifiable, res;
             try {
-                const verifiable = this.services.VerificationService.buildVerifiable(vp);
+                verifiable = await this.services.VerificationService.buildVerifiable(vp);
                 res = await this.services.VerificationService.executeVerifiable(verifiable, { cancelToken, });
             } catch (e) {
-                accept('error', `error executing verifiable of type ${vp.point.t}: ${e}`, { node: vp.point.node });
+                if (e instanceof Error) {
+                    accept('error', `error executing verifiable of type ${vp.point.t}: ${e.message}\n${e.stack}`, { node: vp.point.node });
+                } else {
+                    accept('error', `error executing verifiable of type ${vp.point.t}: ${e}`, { node: vp.point.node });
+                }
                 continue;
             }
 
@@ -500,7 +487,7 @@ export class PromiseLangValidator {
                     },
 
                     ...vp.promises.map(p => ({
-                        message: `promise: ${p.$cstNode!.text}`,
+                        message: `promise: ${promiseToString(p)}`,
                         location: vpLoc,
                     })),
 

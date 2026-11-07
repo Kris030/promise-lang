@@ -11,6 +11,26 @@
         "Programming Languages"
     ],
     "contributes": {
+        "menus": {
+            "commandPalette": [
+                {
+                    "command": "promise-lang.toggle-inlay-verification-points",
+                    "when": "editorLangId == promise-lang"
+                },
+                {
+                    "command": "promise-lang.get-verification-points",
+                    "when": "editorLangId == promise-lang"
+                },
+                {
+                    "command": "promise-lang.build-verifiable",
+                    "when": "editorLangId == promise-lang"
+                },
+                {
+                    "command": "promise-lang.build-cfg",
+                    "when": "editorLangId == promise-lang"
+                }
+            ]
+        },
         "languages": [
             {
                 "id": "promise-lang",
@@ -45,11 +65,6 @@
             {
                 "command": "promise-lang.build-cfg",
                 "title": "Build control-flow graph",
-                "category": "Promise Lang"
-            },
-            {
-                "command": "promise-lang.execute-verifiable",
-                "title": "Execute verifiable",
                 "category": "Promise Lang"
             }
         ]

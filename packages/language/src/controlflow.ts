@@ -1,7 +1,7 @@
 import { PromiseLangServices } from './promise-lang-module.js';
 import { expandToNode, joinToNode } from 'langium/generate';
 import { DocumentSegment, WorkspaceCache } from 'langium';
-import { isConstBooleanValue } from './eval.js';
+import { ConstEvaluator, isConstBooleanValue } from './eval.js';
 import { VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
 
@@ -144,28 +144,22 @@ export class UncachedControlFlowService implements ControlFlowService {
             if (block.containerNode === 'exit' || block.statements.find(ast.isReturnStmt))
                 continue;
 
-            // branch has no successors, not even the exit block, so it doesn't return
-            if (block.branches.size === 0 || (block.branches.size === 1 && [...block.branches][0].to === cfg.exit)) {
-                res.push(block as typeof res[number]);
-                continue;
+            // branch has the exit block as it's only successor, so it doesn't return
+            const branches = [...block.branches];
+
+            const withoutExits = branches.filter(b =>
+                !(b.to === cfg.exit && computeReachable(b.reachable, this.services.ConstEvaluator))
+            );
+            if (withoutExits.length !== branches.length) {
+                const hasReachableBranches = withoutExits.some(b => b.reachable === true);
+                if (!hasReachableBranches) {
+                    res.push(block as typeof res[number]);
+                    continue;
+                }
             }
 
-            for (const branch of block.branches) {
-
-                let reachable;
-                if (typeof branch.reachable === 'boolean') {
-                    reachable = branch.reachable;
-                } else {
-                    const val = this.services.ConstEvaluator.evaluateConstExpr(branch.reachable.e);
-                    const v = isConstBooleanValue(val) ? val.val : null;
-
-                    if (v === null)
-                        reachable = true;
-                    else // XOR
-                        reachable = branch.reachable.neg !== v;
-                }
-
-                if (reachable)
+            for (const branch of branches) {
+                if (computeReachable(branch.reachable, this.services.ConstEvaluator))
                     stack.push(branch.to);
             }
 
@@ -355,11 +349,8 @@ class ControlFlowGraphBuildHelper {
         const trueBlock = this.insertBlock(stmt.block, block);
         const entry = this.insertNewBlock(stmt);
 
-        const val = this.services.ConstEvaluator.evaluateConstExpr(stmt.condition);
-        const v = isConstBooleanValue(val) ? val.val : null;
-
-        this.insertEdge(entry, trueBlock, v ?? { e: stmt.condition, neg: false });
-        this.insertEdge(entry, falseBlock, v === null ? { e: stmt.condition, neg: true } : !v);
+        this.insertEdge(entry, trueBlock, { e: stmt.condition, neg: false });
+        this.insertEdge(entry, falseBlock, { e: stmt.condition, neg: true });
 
         // this.insertStmtToBlock(stmt, entry);
 
@@ -511,7 +502,24 @@ export class CachedControlFlowService implements ControlFlowService {
     }
 
     getNonReturningPaths(cfg: ControlFlowGraph) {
-        return this.nrpCache.get(cfg, () => this.uncached.getNonReturningPaths(cfg));
+        // return this.nrpCache.get(cfg, () => this.uncached.getNonReturningPaths(cfg));
+        return this.uncached.getNonReturningPaths(cfg);
     }
 }
 
+export function computeReachable(reachable: BasicBlockBranch['reachable'], ConstEvaluator: ConstEvaluator): boolean {
+    if (typeof reachable === 'boolean')
+        return reachable;
+
+    const val = ConstEvaluator.evaluateConstExpr(reachable.e);
+
+    // if we can't determine the value, we assume it's reachable
+    if (val === null)
+        return true;
+
+    if (!isConstBooleanValue(val))
+        throw new Error('branch condition is not a constant boolean value');
+
+    // XOR
+    return reachable.neg !== val.val;
+}
