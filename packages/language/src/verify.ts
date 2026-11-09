@@ -1,12 +1,21 @@
 import { BuiltinIntegerTypeNames, BuiltinNumericTypeNames, builtinFloatTypeNames, builtinIntegerTypeNames, builtinNumericTypeNames, builtinSignedIntegerTypeNames } from './builtins.js';
-import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, PrimitiveType, Type, typeToString } from './types.js';
-import { Context, DatatypeExpr, Expr, FuncInterp, Z3_sort_kind, init as Z3init, } from 'z3-solver';
+import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, Type, typeToString } from './types.js';
+import { CheckSatResult, Context, DatatypeExpr, Expr, FuncInterp, Solver, Z3_sort_kind, init as Z3init, } from 'z3-solver';
+import { GeneratorNode, expandToNode, joinToNode, toString as langiumGenerate } from 'langium/generate';
 import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit } from './utils.js';
-import { GeneratorNode, expandToNode, joinToNode, toString } from 'langium/generate';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { AstNode, AstUtils, WorkspaceCache } from 'langium';
 import { CancellationToken } from 'vscode-languageserver';
 import * as ast from './generated/ast.js';
+
+// for debug console
+const generate = langiumGenerate;
+
+type IfFlow = {
+    cond: GeneratorNode;
+};
+
+const isIfFlow = (x: object): x is IfFlow => 'cond' in x;
 
 // TODO: put maps, etc into it as private fields
 export type Verifiable = {
@@ -351,7 +360,7 @@ class VerifiableBuilder {
 
         return {
             varDecls: this.ssaNamesToVars,
-            smtLib: toString(gen),
+            smtLib: generate(gen),
             structDecls,
             fn,
         };
@@ -377,23 +386,34 @@ class VerifiableBuilder {
     //         `;
     // }
 
-    private ands(nodes: GeneratorNode[], op: 'and' | 'or' = 'and'): GeneratorNode {
+    private ands(nodes: GeneratorNode[], op: 'and' | 'or' = 'and', headerComment?: string): GeneratorNode {
         if (nodes.length === 0)
             throw new Error('no nodes to and together');
 
-        if (nodes.length === 1)
-            return nodes[0];
+        if (headerComment)
+            headerComment = `; ${headerComment}`
+
+        if (nodes.length === 1) {
+            return expandToNode`
+                ${headerComment}
+                ${nodes[0]}`;
+        }
+
+        if (headerComment)
+            headerComment = ` ${headerComment}`;
 
         let s = expandToNode`
-            (${op}
+            (${op}${nodes.length === 2 ? headerComment : undefined}
                 ${nodes[0]}
                 ${nodes[1]})`;
 
         for (let i = 2; i < nodes.length; i++) {
+            const last = i === nodes.length - 1;
+
             s = expandToNode`
-                (${op}
-                    ${s}
-                    ${nodes[i]})`;
+                (${op}${last ? headerComment : undefined}
+                ${s}
+                ${nodes[i]})`;
         }
 
         return s;
@@ -417,7 +437,7 @@ class VerifiableBuilder {
         `;
     }
 
-    private stmt(stmt: ast.Statement, promise: PromiseInline | undefined): GeneratorNode {
+    private stmt(stmt: ast.Statement, promise: PromiseInline | undefined): GeneratorNode | IfFlow {
 
         if (stmt === this.vpStmt) {
             if (promise)
@@ -449,10 +469,11 @@ class VerifiableBuilder {
         }
 
         if (ast.isReturnStmt(stmt) && stmt.expr) {
-            this.retUsed = true;
-            const expr = this.expr(stmt.expr, promise);
-            // throw new Error('return statements should never be reached');
-            return expandToNode`(= ${RETURN_VAR} ${expr})`;
+            // TODO: something with the ssa stack so that flow typing works
+
+            return expandToNode`
+                ; return
+                true`;
         }
 
         if (ast.isIfStmt(stmt)) {
@@ -462,7 +483,7 @@ class VerifiableBuilder {
         throw new Error(`Unsupported statement type: ${stmt.$type}`);
     }
 
-    private ifStmt(stmt: ast.IfStmt, promise: PromiseInline | undefined): GeneratorNode {
+    private ifStmt(stmt: ast.IfStmt, promise: PromiseInline | undefined): GeneratorNode | IfFlow {
 
         let s;
         const cond = this.expr(stmt.condition, promise);
@@ -518,6 +539,15 @@ class VerifiableBuilder {
                 return s;
         }
 
+        const hasReturn = !AstUtils.streamAllContents(stmt)
+            .filter(ast.isReturnStmt) // not inside another if
+            .filter(ret => AstUtils.getContainerOfType(ret, ast.isIfStmt) === stmt)
+            .isEmpty();
+
+        if (hasReturn) {
+            return { cond };
+        }
+
         // SSA: merge variables from both branches
 
         const scopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string[]> = new Map();
@@ -558,16 +588,62 @@ class VerifiableBuilder {
     }
 
     private blockStmt(stmt: ast.BlockStmt, promise: PromiseInline | undefined): GeneratorNode {
-
-        const ss = [];
-        const stmts = stmt.stmts;
-        for (let i = 0; i < stmts.length && !this.vpReached; i++) {
-            const st = stmts[i];
-            if (ast.isStatement(st))
-                ss.push(this.stmt(st, promise));
+        const stmts = stmt.stmts.filter(ast.isStatement);
+        if (stmts.length === 0) {
+            return expandToNode`
+                ; empty block
+                true`;
         }
 
-        return this.ands(ss);
+        // flatten out nested blocks
+        // this is necessery so we know the only blocks we
+        // process are ones attached to some control flow
+        while (true) {
+            const idx = stmts.findIndex(ast.isBlockStmt);
+            if (idx === -1)
+                break;
+
+            const b = stmts[idx] as ast.BlockStmt;
+            const bs = b.stmts.filter(ast.isStatement);
+
+            stmts.splice(idx, 0, ...bs);
+        }
+
+        let ss: (GeneratorNode | IfFlow)[] = [];
+        for (let i = 0; i < stmts.length; i++) {
+
+            ss.push(this.stmt(stmts[i], promise));
+
+            if (this.vpReached)
+                break;
+        }
+
+        // to (flow ... (flow ...))
+        let s;
+        do {
+            const flowIdx = ss.findLastIndex(isIfFlow);
+            if (flowIdx === -1) {
+                const a = ss as GeneratorNode[];
+                if (s)
+                    a.push(s);
+
+                s = this.ands(a);
+                break;
+            }
+
+            const suffix = (ss as GeneratorNode[]).splice(flowIdx + 1);
+
+            // remove the flow
+            const flow = ss.pop() as IfFlow;
+
+            const flowNeg = expandToNode`
+                (not ; negated condition
+                    ${flow.cond})`;
+
+            s = this.ands([flowNeg, ...suffix], undefined, 'if flow typing');
+        } while (ss.length > 0);
+
+        return s;
     }
 
     private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration) {
