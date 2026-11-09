@@ -270,7 +270,7 @@ type PromiseInline = {
     args: Map<ast.ReferableDecl, ast.Expression>;
 };
 
-const RETURN_VAR = expandToNode`@return@`;
+// const RETURN_VAR = expandToNode`@return@`;
 
 class VerifiableBuilder {
 
@@ -283,14 +283,14 @@ class VerifiableBuilder {
     // declaration => last ssa name
     private readonly varToLatestSsaName: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string> = new Map();
     private readonly ssaNamesToVars: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration | ast.AssignmentStmt> = new Map();
-
+    private readonly ssaNameIdx: Map<ast.VariableDeclaration | ast.ParameterDeclaration, number> = new Map();
     private readonly ssaScopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string>[] = [];
 
     private readonly varDecls: GeneratorNode[] = [];
 
     private readonly vpStmt;
     private vpReached = false;
-    private retUsed = false;
+    // private retUsed = false;
 
     // private readonly options: Required<BuildVerifiableOptions>;
 
@@ -304,25 +304,18 @@ class VerifiableBuilder {
 
     public buildVerifiable(): Verifiable {
         const fn = this.vp.fn;
-        if (fn.stmts === 'native')
-            return { fn, smtLib: `(assert true)`, varDecls: new Map(), structDecls: new Map(), };
+        if (fn.stmts === 'native') {
+            return {
+                smtLib: `(assert true)`,
+                structDecls: new Map(),
+                varDecls: new Map(),
+                fn,
+            };
+        }
 
         const params = fn.parameters.map(p => this.declareVar(p));
 
-        const stmts = [];
-        for (const stmt of fn.stmts.stmts) {
-            if (ast.isDeclaration(stmt))
-                continue;
-
-            const s = expandToNode`
-                (assert
-                    ${this.stmt(stmt, undefined)})`;
-
-            stmts.push(s);
-
-            if (this.vpReached)
-                break;
-        }
+        const body = this.stmt(fn.stmts, undefined);
 
         const gen = expandToNode`
             ; [PromiseLang] verifiable for ${this.vp.fn.name}
@@ -342,12 +335,13 @@ class VerifiableBuilder {
 
             ; parameter declarations
             ${joinToNode(params, { appendNewLineIfNotEmpty: true, })}
-            ${this.retUsed ? this.retDecls() : ''}
+
             ; variable declarations (including SSA renamings)
             ${joinToNode(this.varDecls, { appendNewLineIfNotEmpty: true, })}
 
             ; function body
-            ${joinToNode(stmts, { appendNewLineIfNotEmpty: true, })}
+            (assert
+                ${body})
         `;
 
         const structDecls = new Map(
@@ -363,25 +357,25 @@ class VerifiableBuilder {
         };
     }
 
-    private retDecls() {
-        const retType = this.srv.TypeService.getCallableType(this.vp.fn).ret;
-        if (isErrorTy(retType))
-            throw new Error('Function returns an error type');
+    // private retDecls() {
+    //     const retType = this.srv.TypeService.getCallableType(this.vp.fn).ret;
+    //     if (isErrorTy(retType))
+    //         throw new Error('Function returns an error type');
 
-        const retPromises = (retType.promises ?? [])
-            .map(p => this.applyPromise(p, RETURN_VAR, retType))
-            .map(p => expandToNode`
-                        (assert
-                            ${p})`);
+    //     const retPromises = (retType.promises ?? [])
+    //         .map(p => this.applyPromise(p, RETURN_VAR, retType))
+    //         .map(p => expandToNode`
+    //                     (assert
+    //                         ${p})`);
 
-        return expandToNode`
+    //     return expandToNode`
 
-                ; return variable declaration
-                (declare-const ${RETURN_VAR} ${this.typeToSmtTy(retType)})
-                ${joinToNode(retPromises, { appendNewLineIfNotEmpty: true, })}
+    //             ; return variable declaration
+    //             (declare-const ${RETURN_VAR} ${this.typeToSmtTy(retType)})
+    //             ${joinToNode(retPromises, { appendNewLineIfNotEmpty: true, })}
 
-            `;
-    }
+    //         `;
+    // }
 
     private ands(nodes: GeneratorNode[], op: 'and' | 'or' = 'and'): GeneratorNode {
         if (nodes.length === 0)
@@ -543,10 +537,7 @@ class VerifiableBuilder {
             if (!newNames || newNames.length <= 1)
                 continue;
 
-            const newestName = this.varToLatestSsaName.get(decl);
-            const mergedName = `${newestName}$`;
-
-            this.declareVar(decl, mergedName);
+            const mergedName = this.declareVar(decl, true);
 
             const m = this.ands(
                 newNames.map(newName => expandToNode`
@@ -562,7 +553,7 @@ class VerifiableBuilder {
         return expandToNode`
             ${s}
 
-            ; SSA merge
+            ${merges.length !== 0 ? '; SSA merge' : undefined}
             ${joinToNode(merges, { appendNewLineIfNotEmpty: true, })}`;
     }
 
@@ -579,20 +570,34 @@ class VerifiableBuilder {
         return this.ands(ss);
     }
 
-    private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration, name: string) {
+    private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration) {
+        if (!decl.$cstNode)
+            throw new Error('CST node not found for variable declaration or parameter declaration');
+
+        // TODO: better name?
+        const idx = (this.ssaNameIdx.get(decl) ?? -1) + 1;
+        this.ssaNameIdx.set(decl, idx);
+
+        const l = decl.$cstNode.range.start.line;
+        const c = decl.$cstNode.range.start.character;
+        const name = `${decl.name}@${l}_${c}$${idx}`;
+
+        this.ssaScopeStack.at(-1)?.set(decl, name);
         this.varToLatestSsaName.set(decl, name);
         this.ssaNamesToVars.set(name, decl);
-        this.ssaScopeStack.at(-1)?.set(decl, name);
+
+        return name;
     }
 
-    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMergeName: string): GeneratorNode {
-        const t = this.srv.TypeService.getReferableDeclType(stmt);
+    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration): GeneratorNode;
+    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMerge: true): string;
+
+    private declareVar(decl: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMerge?: true): GeneratorNode | string {
+        const t = this.srv.TypeService.getReferableDeclType(decl);
         if (isErrorTy(t))
             throw new Error('Error type found in variable declaration');
 
-        // TODO: better name?
-        const name = ssaMergeName ?? `${stmt.name}@${stmt.$cstNode?.range.start.line}_${stmt.$cstNode?.range.start.character}`;
-        this.updateSsa(stmt, name);
+        const name = this.updateSsa(decl);
 
         let promises;
         if (t.promises && t.promises.length > 0) {
@@ -608,24 +613,25 @@ class VerifiableBuilder {
         }
 
         const ty = this.typeToSmtTy(t);
-        const decl = expandToNode`
+        const vDecl = expandToNode`
             (declare-const ${name} ${ty})
             ${promises}`;
 
-        this.varDecls.push(decl);
+        this.varDecls.push(vDecl);
 
-        if (ast.isVariableDeclaration(stmt)) {
-            const rhs = this.expr(stmt.initial, undefined);
-            const initialization = expandToNode`
+        if (ssaMerge)
+            return name;
+
+        if (ast.isParameterDeclaration(decl))
+            return expandToNode``;
+
+        const rhs = this.expr(decl.initial, undefined);
+        const initialization = expandToNode`
                 (=
                     ${name}
                     ${rhs})`;
 
-            return initialization;
-        } else {
-            // outer scope, no and needed
-            return expandToNode``;
-        }
+        return initialization;
     }
 
     private assignVar(stmt: ast.AssignmentStmt): GeneratorNode {
@@ -641,10 +647,8 @@ class VerifiableBuilder {
             if (!oldName)
                 throw new Error('SSA name not found for variable declaration or parameter declaration');
 
+            const newVarName = this.updateSsa(v);
             const rhs = this.expr(stmt.val, undefined);
-            const newVarName = `${oldName}$`;
-
-            this.updateSsa(v, newVarName);
 
             let promises;
             if (t.promises && t.promises.length > 0) {
@@ -1261,7 +1265,7 @@ export class UncachedVerificationService implements VerificationService {
 
         solver.fromString(verifiable.smtLib);
 
-        const res: Awaited<ReturnType<typeof solver.check>> | 'cancel' | { error: any; } = await new Promise((res, _rej) => {
+        const res: CheckSatResult | 'cancel' | { error: any; } = await new Promise((res, _rej) => {
             if (options?.cancelToken?.isCancellationRequested) {
                 // ctx.interrupt();
                 res('cancel');
@@ -1273,132 +1277,153 @@ export class UncachedVerificationService implements VerificationService {
                 res('cancel');
             });
 
-            solver.check().then(res).catch(e => res({ error: e, }));
+            solver.check()
+                .then(res)
+                .catch(e => res({ error: e, }));
         });
 
-        if (res === 'sat') {
-            const counterExampleTrace: (VerificationResult & { success: false; })['counterExampleTrace'] = [];
+        if (res === 'sat')
+            return this.explainSat(verifiable, ctx, solver);
 
-            const model = solver.model();
-            for (const decl of model.decls()) {
-                const parsed = this.parseZ3Value(ctx, model.get(decl), verifiable.structDecls);
-
-                if (parsed === null)
-                    continue;
-
-                const name = decl.name().toString();
-                const node = verifiable.varDecls.get(name);
-                if (!node)
-                    continue;
-
-                let realName, ty;
-                if (ast.isAssignmentStmt(node)) {
-                    if (ast.isElementReferenceExpr(node.left)) {
-                        realName = node.left.element.ref?.name;
-                        ty = this.services.TypeService.getExpressionType(node.left);
-                    }
-                } else {
-                    realName = node.name;
-                    ty = this.services.TypeService.getReferableDeclType(node);
-                }
-
-                if (!realName || !ty)
-                    throw new Error(`Couldn't determine real name for ${name}`);
-
-                // TODO: is this necessary
-                let value = parsed;
-                // bitvectors can be interpreted as negative
-                if (
-                    typeof parsed === 'bigint' &&
-                    this.services.TypeService.isPrimitiveType(ty, ...builtinSignedIntegerTypeNames) &&
-
-                    // larger than the max positive value
-                    parsed >= (1n << BigInt(getIntTypeBits(ty.ref.name) - 1))
-                ) {
-                    // reinterpret bits as signed two's complement
-                    // very lucky this function exists
-                    value = BigInt.asIntN(getIntTypeBits(ty.ref.name), parsed);
-                }
-
-                const formatted = JSON.stringify(value, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
-
-                counterExampleTrace.push({
-                    explanation: `Counterexample for ${realName}, value: ${formatted}`,
-                    value: parsed,
-                    node,
-                });
-            }
-
+        if (res === 'cancel') {
             return {
-                explanation: 'Verification failed',
-                counterExampleTrace,
+                explanation: 'Verification cancelled',
+                counterExampleTrace: [],
                 success: false,
                 verifiable,
             };
-        } else {
-            if (res === 'cancel') {
-                return {
-                    explanation: 'Verification cancelled',
-                    counterExampleTrace: [],
-                    success: false,
-                    verifiable,
-                };
-            }
+        }
 
-            if (typeof res === 'object' && 'error' in res) {
-                return {
-                    explanation: `Verification failed with error: ${res.error}`,
-                    counterExampleTrace: [],
-                    success: false,
-                    verifiable,
-                };
-            }
-
-            if (res === 'unknown') {
-                return {
-                    explanation: 'Verification result unknown',
-                    counterExampleTrace: [],
-                    success: false,
-                    verifiable,
-                };
-            }
-
+        if (typeof res === 'object' && 'error' in res) {
             return {
-                success: true,
-                remarks: [],
+                explanation: `Verification failed with error: ${res.error}`,
+                counterExampleTrace: [],
+                success: false,
                 verifiable,
             };
         }
+
+        if (res === 'unknown') {
+            return {
+                explanation: 'Verification result unknown',
+                counterExampleTrace: [],
+                success: false,
+                verifiable,
+            };
+        }
+
+        return {
+            success: true,
+            remarks: [],
+            verifiable,
+        };
+    }
+
+    private explainSat(
+        verifiable: Verifiable,
+        ctx: Context<'promise-lang'>,
+        solver: Solver<'promise-lang'>,
+    ): VerificationResult {
+
+        const counterExampleTrace: (VerificationResult & { success: false; })['counterExampleTrace'] = [];
+
+        const model = solver.model();
+        for (const decl of model.decls()) {
+
+            const name = decl.name().toString();
+            const node = verifiable.varDecls.get(name);
+            if (!node)
+                continue;
+
+            let realName, ty;
+            if (ast.isAssignmentStmt(node)) {
+                if (ast.isElementReferenceExpr(node.left)) {
+                    realName = node.left.element.ref?.name;
+                    ty = this.services.TypeService.getExpressionType(node.left);
+                }
+            } else {
+                realName = node.name;
+                ty = this.services.TypeService.getReferableDeclType(node);
+            }
+
+            if (!realName || !ty)
+                throw new Error(`Couldn't determine real name for ${name}`);
+
+            const parsed = this.parseZ3Value(ctx, model.get(decl), verifiable.structDecls, ty);
+            if (parsed === null)
+                continue;
+
+            const ssaIdx = /\w+@\d+_\d+\$(\d+)/.exec(name)?.[1];
+            if (ssaIdx && ssaIdx !== '0')
+                realName = `${realName} (ssa: ${ssaIdx})`;
+
+            const formatted = JSON.stringify(parsed, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
+
+            counterExampleTrace.push({
+                explanation: `Counterexample for ${realName}, value: ${formatted}`,
+                value: parsed,
+                node,
+            });
+        }
+
+        return {
+            explanation: 'Verification failed',
+            counterExampleTrace,
+            success: false,
+            verifiable,
+        };
     }
 
     private parseZ3Value<N extends string>(
         ctx: Context<N>,
         value: FuncInterp<N> | Expr<N>,
         structDecls: Map<string, ast.StructDeclaration>,
+        expectedTy: Type,
     ): ParsedZ3Value {
 
         if (ctx.isFPVal(value)) {
+            if (!this.services.TypeService.isPrimitiveType(expectedTy, ...builtinFloatTypeNames))
+                throw new Error(`Expected type for float is not float: ${expectedTy}`);
+
             return value.value();
         }
 
         if (ctx.isBitVecVal(value)) {
-            return value.value();
+            if (!this.services.TypeService.isPrimitiveType(expectedTy, ...builtinIntegerTypeNames))
+                throw new Error(`Expected type for integer is not integer: ${expectedTy}`);
+
+            const v = value.value();
+
+            // negative unsigned
+            if (this.services.TypeService.isPrimitiveType(expectedTy, ...builtinSignedIntegerTypeNames) /* && */
+
+                /* // larger than the max positive value
+                v >= (1n << BigInt(getIntTypeBits(expectedTy.ref.name) - 1)) */) {
+
+                // reinterpret bits as signed two's complement very lucky this function exists
+                return BigInt.asIntN(getIntTypeBits(expectedTy.ref.name), v);
+            } else {
+                return value.value();
+            }
         }
 
-        if (ctx.isTrue(value)) {
-            return true;
-        }
+        if (ctx.isBool(value)) {
+            if (!this.services.TypeService.isPrimitiveType(expectedTy, 'bool'))
+                throw new Error(`Expected type for bool is not bool: ${expectedTy}`);
 
-        if (ctx.isFalse(value)) {
-            return false;
+            return ctx.isTrue(value);
         }
 
         if (ctx.isExpr(value) && value.sort.kind() === Z3_sort_kind.Z3_DATATYPE_SORT) {
+
             const dt = value as DatatypeExpr<N>;
             const numFields = dt.numArgs();
             const obj: { [key: string]: ParsedZ3Value } = {};
 
             const sortName = dt.sort.name().toString();
+
+            if (!isStructTy(expectedTy) || sortName !== expectedTy.ref.name)
+                throw new Error(`Expected type for struct is not struct: ${expectedTy}`);
 
             const structDecl = structDecls.get(sortName);
 
@@ -1406,7 +1431,15 @@ export class UncachedVerificationService implements VerificationService {
                 throw new Error(`Struct declaration not found for datatype: ${sortName}`);
 
             for (let i = 0; i < numFields; i++) {
-                obj[structDecl.members[i].name] = this.parseZ3Value(ctx, dt.arg(i), structDecls);
+                const memName = structDecl.members[i].name;
+
+                const mem = expectedTy.ref.members.find(m => m.name === memName);
+                if (!mem)
+                    throw new Error(`Struct member type not found for member: ${memName}`);
+
+                const memTy = this.services.TypeService.getReferableDeclType(mem);
+
+                obj[memName] = this.parseZ3Value(ctx, dt.arg(i), structDecls, memTy);
             }
 
             return obj;
