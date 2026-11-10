@@ -37,10 +37,10 @@
     },
     "dependencies": {
         "langium": "^4.4.0",
-        "z3-solver": "^5.2.0"
+        "z3-solver": "^5.3.3"
     },
     "devDependencies": {
-        "@types/node": "^26.6.5",
+        "@types/node": "^26.6.6",
         "langium-cli": "^4.4.0"
     }
 }

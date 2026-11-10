@@ -87,9 +87,9 @@
         "vscode-languageserver": "^10.1.2"
     },
     "devDependencies": {
-        "@types/vscode": "^1.140.0",
-        "@types/node": "^26.6.5",
-        "concurrently": "^10.0.6",
+        "@types/vscode": "^1.145.0",
+        "@types/node": "^26.6.6",
+        "concurrently": "^10.0.7",
         "esbuild": "^0.28.2"
     },
     "vsce": {

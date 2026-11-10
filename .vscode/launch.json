@@ -37,7 +37,10 @@
     "compounds": [
         {
             "name": "Run extension + debug",
-            "configurations": [ "Run Extension", "Attach to Language Server" ]
+            "configurations": [
+                "Run Extension",
+                "Attach to Language Server"
+            ]
         }
     ]
 }

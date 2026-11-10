@@ -1,5 +1,6 @@
 {
     "recommendations": [
-        "langium.langium-vscode"
+        "langium.langium-vscode",
+        "soaibuzzaman.smt-z3",
     ]
 }
