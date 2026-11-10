@@ -44,16 +44,14 @@ export type VerificationPoint = {
     promises: (ast.PromiseAttachment | GeneratedPromiseAttachment)[];
 };
 
-export type GeneratedPromiseAttachment =
-    | {
-        kind: 'index-in-range';
-        array: ast.Expression;
-        size?: number;
-    }
-    | {
-        kind: 'div-by-zero';
-        type: BuiltinNumericTypeNames;
-    };
+export type GeneratedPromiseAttachment = {
+    kind: 'index-in-range';
+    array: ast.Expression;
+    size?: number;
+} | {
+    kind: 'div-by-zero';
+    type: BuiltinNumericTypeNames;
+};
 
 export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
 
@@ -454,7 +452,7 @@ class VerifiableBuilder {
             if (promise)
                 throw new Error('no variable declarations in promises');
 
-            return this.assignVar(stmt);
+            return this.assign(stmt);
         }
 
         if (ast.isVariableDeclaration(stmt)) {
@@ -710,50 +708,68 @@ class VerifiableBuilder {
         return initialization;
     }
 
-    private assignVar(stmt: ast.AssignmentStmt): GeneratorNode {
+    private assign(stmt: ast.AssignmentStmt): GeneratorNode {
 
-        const t = this.srv.TypeService.getExpressionType(stmt.left);
-
-        if (isErrorTy(t))
-            throw new Error('Error type found in assignment statement');
-
-        if (ast.isElementReferenceExpr(stmt.left) && (ast.isVariableDeclaration(stmt.left.element.ref) || ast.isParameterDeclaration(stmt.left.element.ref))) {
-            const v = stmt.left.element.ref;
-            const oldName = this.varToLatestSsaName.get(v);
-            if (!oldName)
-                throw new Error('SSA name not found for variable declaration or parameter declaration');
-
-            const newVarName = this.updateSsa(v);
-            const rhs = this.expr(stmt.val, undefined);
-
-            let promises;
-            if (t.promises && t.promises.length > 0) {
-                const nv = expandToNode`${newVarName}`;
-
-                const ps = t.promises.map(p => this.applyPromise(p, nv, t));
-                promises = expandToNode`${joinToNode(ps, {
-                    appendNewLineIfNotEmpty: true,
-                    prefix: '(assert ',
-                    suffix: ')',
-                })}`;
-            }
-
-            const ty = this.typeToSmtTy(t);
-            const decl = expandToNode`
-                (declare-const ${newVarName} ${ty})
-                ${promises}`;
-
-            this.varDecls.push(decl);
-
-            return expandToNode`
-                (=
-                    ${newVarName}
-                    ${rhs})`;
-        }
+        if (!ast.isElementReferenceExpr(stmt.left) && !ast.isPostfixExpr(stmt.left))
+            throw new Error('Impossible lefthand side for assignment');
 
         // TODO: handle more complex lhs
 
-        throw new Error('Complex left-hand side not yet implemented');
+        // find the leftmost referable to rename
+        let v: ast.Expression = stmt.left;
+        let leftMost: ast.VariableDeclaration | ast.ParameterDeclaration;
+        while (true) {
+            if (ast.isElementReferenceExpr(v)) {
+                const eref = v.element.ref;
+
+                if (ast.isVariableDeclaration(eref) || ast.isParameterDeclaration(eref)) {
+                    leftMost = eref;
+                    break;
+                } else if (ast.isStructMemberDeclaration(eref))
+                    throw new Error(`Can't directly refer to struct member ${eref.$container.name}.${eref.name}`);
+                else // TODO: callable
+                    throw new Error(`Callable???`);
+            } else if (ast.isPostfixExpr(v)) {
+                v = v.left;
+            } else
+                throw new Error('Complex left-hand side not yet implemented');
+        }
+
+        const oldName = this.varToLatestSsaName.get(leftMost);
+        if (!oldName)
+            throw new Error('SSA name not found for variable declaration or parameter declaration');
+
+        const newVarName = this.updateSsa(leftMost);
+        const lhs = this.expr(stmt.left, undefined);
+        const rhs = this.expr(stmt.val, undefined);
+
+        const t = this.srv.TypeService.getReferableDeclType(leftMost);
+        if (isErrorTy(t))
+            throw new Error('Error type found in assignment statement');
+
+        let promises;
+        if (t.promises && t.promises.length > 0) {
+            const nv = expandToNode`${newVarName}`;
+
+            const ps = t.promises.map(p => this.applyPromise(p, nv, t));
+            promises = expandToNode`${joinToNode(ps, {
+                appendNewLineIfNotEmpty: true,
+                prefix: '(assert ',
+                suffix: ')',
+            })}`;
+        }
+
+        const ty = this.typeToSmtTy(t);
+        const decl = expandToNode`
+                (declare-const ${newVarName} ${ty})
+                ${promises}`;
+
+        this.varDecls.push(decl);
+
+        return expandToNode`
+            (=
+                ${lhs}
+                ${rhs})`;
     }
 
     private applyPromise(
@@ -1154,16 +1170,33 @@ class VerifiableBuilder {
     }
 
     private postFixExpr(expr: ast.PostfixExpr, promise: PromiseInline | undefined): GeneratorNode {
-        if (ast.isMemberAccessSuffix(expr.suffix)) {
-            if (!expr.suffix.member.ref)
+        const left = this.expr(expr.left, promise);
+
+        const suff = expr.suffix;
+        if (ast.isMemberAccessSuffix(suff)) {
+            const mem = suff.member.ref;
+            if (!mem)
                 throw new Error('member access suffix without a referable declaration');
 
-            const left = this.expr(expr.left, promise);
 
-            return expandToNode`(${expr.suffix.member.ref.name} ${left})`;
+            return expandToNode`
+                (${mem.name}
+                    ${left})`;
         }
 
-        throw new Error(`Unsupported postfix expression type: ${expr.suffix.$type}`);
+        if (ast.isCallExprSuffix(suff)) {
+            const args = suff.args.map(a => this.expr(a, promise));
+
+            return expandToNode`
+                (${left} ; call
+                    ${joinToNode(args, { appendNewLineIfNotEmpty: true, })})`;
+        }
+
+        const idx = this.expr(suff.idx, promise);
+        return expandToNode`
+            (select
+                ${left}
+                ${idx})`;
     }
 
     private promiseCheckExpr(expr: ast.PromiseCheckExpr, promise: PromiseInline | undefined): GeneratorNode {
