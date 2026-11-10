@@ -1,7 +1,7 @@
 import { isArrayTy, isErrorTy, isFunctionTy, isStructTy, typesCompatible, typeToString } from './types.js';
+import { CancellationToken, DiagnosticSeverity, Location } from 'vscode-languageserver';
 import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import type { PromiseLangServices } from './promise-lang-module.js';
-import { CancellationToken, Location } from 'vscode-languageserver';
 import type { PromiseLangAstType } from './generated/ast.js';
 import { builtinsURI } from './workspacemanager.js';
 import { computeReachable } from './controlflow.js';
@@ -30,6 +30,7 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateExpressionTypes,
         ],
         AssignmentStmt: [
+            validator.validateAssignmentLeftAssignable,
             validator.validateAssignmentType,
         ],
         FunctionDefinition: [
@@ -455,15 +456,20 @@ export class PromiseLangValidator {
     }
 
     async validatePromises(fn: ast.FunctionDefinition, accept: ValidationAcceptor, cancelToken: CancellationToken) {
+        // don't run if document has errors
+        // TODO: good idea?
+        if (AstUtils.getDocument(fn).diagnostics?.some(d => d.severity === DiagnosticSeverity.Error))
+            return;
+
         if (fn.stmts === 'native')
             return;
 
         const vps = this.services.VerificationService.getVerificationPoints(fn);
 
         for (const vp of vps) {
-            let verifiable, res;
+            let res;
             try {
-                verifiable = await this.services.VerificationService.buildVerifiable(vp);
+                const verifiable = await this.services.VerificationService.buildVerifiable(vp);
                 res = await this.services.VerificationService.executeVerifiable(verifiable, { cancelToken, });
             } catch (e) {
                 if (e instanceof Error) {
@@ -535,6 +541,25 @@ export class PromiseLangValidator {
         const idxTy = this.services.TypeService.getExpressionType(idx.idx);
         if (!this.services.TypeService.isPrimitiveType(idxTy, 'usize')) {
             accept('error', `index expression must be of type usize, but is ${typeToString(idxTy)}`, { node: idx.idx });
+        }
+    }
+
+    validateAssignmentLeftAssignable(stmt: ast.AssignmentStmt, accept: ValidationAcceptor) {
+        let e = stmt.left;
+        while (!ast.isElementReferenceExpr(e)) {
+            if (ast.isPostfixExpr(e)) {
+                if (ast.isCallExprSuffix(e.suffix)) {
+                    accept('error', 'Left hand side of assignment can\'t be a function call', { node: e, });
+                }
+
+                e = e.left;
+            } else {
+                accept('error', 'Left hand side of assignment has to be a postfix expression or an element reference expression', { node: e, });
+            }
+        }
+
+        if (ast.isCallable(e.element.ref)) {
+            accept('error', 'Can\'t assign to a function', { node: stmt, });
         }
     }
 }
