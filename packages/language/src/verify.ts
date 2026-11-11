@@ -11,11 +11,13 @@ import * as ast from './generated/ast.js';
 // for debug console
 const generate = langiumGenerate;
 
-type IfFlow = {
+type Flow = {
+    flowKind: 'if' | 'while';
     cond: GeneratorNode;
 };
 
-const isIfFlow = (x: object): x is IfFlow => 'cond' in x;
+
+const isFlow = (x: object): x is Flow => 'flowKind' in x && 'cond' in x;
 
 // TODO: put maps, etc into it as private fields
 export type Verifiable = {
@@ -285,13 +287,15 @@ class VerifiableBuilder {
     private readonly srv: PromiseLangServices;
 
     private readonly structDecls: Map<ast.StructDeclaration, StructTypeDeclared> = new Map();
-    private readonly fnDecls: Map<ast.Callable, GeneratorNode> = new Map();
+
+    private readonly fnDecls: [ast.Callable, GeneratorNode][] = [];
+    private readonly fnNamesLatest: Map<ast.Callable, string> = new Map();
 
     // declaration => last ssa name
     private readonly varToLatestSsaName: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string> = new Map();
     private readonly ssaNamesToVars: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration | ast.AssignmentStmt> = new Map();
     private readonly ssaNameIdx: Map<ast.VariableDeclaration | ast.ParameterDeclaration, number> = new Map();
-    private readonly ssaScopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string>[] = [];
+    private readonly ssaScopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string>[] = [new Map()];
 
     private readonly varDecls: GeneratorNode[] = [];
 
@@ -322,7 +326,13 @@ class VerifiableBuilder {
 
         const params = fn.parameters.map(p => this.declareVar(p));
 
-        const body = this.stmt(fn.stmts, undefined);
+        let body = this.stmt(fn.stmts);
+        if (!body) {
+            body = expandToNode`
+            ; empty body
+            true`;
+        } else if (isFlow(body))
+            throw new Error('Function body can\'t produce flow');
 
         const gen = expandToNode`
             ; [PromiseLang] verifiable for ${this.vp.fn.name}
@@ -338,7 +348,7 @@ class VerifiableBuilder {
             ${joinToNode([...this.structDecls.values()].map(s => s.decl), { appendNewLineIfNotEmpty: true, })}
 
             ; function declarations
-            ${joinToNode([...this.fnDecls.values()], { appendNewLineIfNotEmpty: true, })}
+            ${joinToNode(this.fnDecls.map(([, d]) => d), { appendNewLineIfNotEmpty: true, })}
 
             ; parameter declarations
             ${joinToNode(params, { appendNewLineIfNotEmpty: true, })}
@@ -417,7 +427,7 @@ class VerifiableBuilder {
         return s;
     }
 
-    private vpStatement(/* stmt: ast.Statement */): GeneratorNode {
+    private vpStatement(): GeneratorNode {
         this.vpReached = true;
 
         const subject = this.expr(this.vp.point.node, undefined);
@@ -435,70 +445,133 @@ class VerifiableBuilder {
         `;
     }
 
-    private stmt(stmt: ast.Statement, promise: PromiseInline | undefined): GeneratorNode | IfFlow {
+    private stmt(stmt: ast.Statement): GeneratorNode | Flow | undefined {
 
         if (stmt === this.vpStmt) {
-            if (promise)
-                throw new Error('verification point can\'t be in promise');
-
-            return this.vpStatement(/* stmt */);
+            return this.vpStatement();
         }
 
         if (ast.isBlockStmt(stmt)) {
-            return this.blockStmt(stmt, promise);
+            return this.blockStmt(stmt);
         }
 
         if (ast.isAssignmentStmt(stmt)) {
-            if (promise)
-                throw new Error('no variable declarations in promises');
-
             return this.assign(stmt);
         }
 
         if (ast.isVariableDeclaration(stmt)) {
-            if (promise)
-                throw new Error('no variable declarations in promises');
-
             return this.declareVar(stmt);
         }
 
-        if (ast.isExpressionStmt(stmt)) {
-            return this.expr(stmt.expr, promise);
-        }
-
-        if (ast.isReturnStmt(stmt) && stmt.expr) {
-            // TODO: something with the ssa stack so that flow typing works
-
-            return expandToNode`
-                ; return
-                true`;
-        }
-
         if (ast.isIfStmt(stmt)) {
-            return this.ifStmt(stmt, promise);
+            return this.ifStmt(stmt);
+        }
+
+        if (ast.isWhileLoopStmt(stmt)) {
+            return this.whileStmt(stmt);
+        }
+
+        if (ast.isLoopStmt(stmt)) {
+            return this.loopStmt(stmt);
+        }
+
+        if (ast.isExpressionStmt(stmt) || ast.isReturnStmt(stmt) ||
+            ast.isBreakStmt(stmt) || ast.isContinueStmt(stmt)) {
+            return undefined;
         }
 
         throw new Error(`Unsupported statement type: ${stmt.$type}`);
     }
 
-    private ifStmt(stmt: ast.IfStmt, promise: PromiseInline | undefined): GeneratorNode | IfFlow {
+    whileStmt(stmt: ast.WhileLoopStmt): GeneratorNode | Flow | undefined {
+
+        const usedVariables = AstUtils.streamAllContents(stmt.block)
+            .filter(ast.isAssignmentStmt)
+            .map(a => this.findLeftMostVar(a));
+
+        // rename all variables to discard any previous information about them
+        // (for both the loop body and the statements after)
+        for (const v of new Set(usedVariables)) {
+            this.declareVar(v, true);
+        }
+
+        const cond = this.expr(stmt.condition, undefined);
+
+        // this.ssaScopeStack.push(new Map());
+        const body = this.blockStmt(stmt.block);
+        // const usedVariables = this.ssaScopeStack.pop()!.keys();
+
+        // vp in body
+        if (this.vpReached) {
+            return expandToNode`
+                (and ; while
+
+                    ; condition
+                    ${cond}
+
+                    ; while body
+                    ${body})`;
+        }
+
+        const hasBreak = AstUtils.streamAllContents(stmt.block)
+            .filter(ast.isBreakStmt)
+            .filter(b => b.label?.ref === undefined || b.label.ref.$container === stmt)
+            .count() !== 0;
+
+        if (hasBreak)
+            return undefined;
+
+        return { flowKind: 'while', cond, };
+    }
+
+    loopStmt(stmt: ast.LoopStmt): GeneratorNode | Flow | undefined {
+
+        const usedVariables = AstUtils.streamAllContents(stmt.block)
+            .filter(ast.isAssignmentStmt)
+            .map(a => this.findLeftMostVar(a));
+
+        // rename all variables to discard any previous information about them
+        // (for both the loop body and the statements after)
+        for (const v of new Set(usedVariables)) {
+            this.declareVar(v, true);
+        }
+
+        // this.ssaScopeStack.push(new Map());
+        const body = this.blockStmt(stmt.block);
+        // const usedVariables = this.ssaScopeStack.pop()!.keys();
+
+        // vp in body
+        if (this.vpReached) {
+            return expandToNode`
+                ; loop (no condition)
+                ; body
+                ${body}`;
+        }
+
+        return body;
+    }
+
+    private ifStmt(stmt: ast.IfStmt): GeneratorNode | Flow | undefined {
 
         let s;
-        const cond = this.expr(stmt.condition, promise);
+        const cond = this.expr(stmt.condition, undefined);
 
         // save ssa before branching
-        const ssaBefore = [...this.varToLatestSsaName.keys()];
+        const ssaBefore = new Map(this.varToLatestSsaName);
 
         // push the ssa scope stack for the true path
         this.ssaScopeStack.push(new Map());
-        const truePath = this.stmt(stmt.block, promise);
+        const truePath = this.blockStmt(stmt.block);
         const truePathSsaStack = this.ssaScopeStack.pop()!;
 
         let falsePathSsaStack;
         if (!this.vpReached && stmt.else) {
             this.ssaScopeStack.push(new Map());
-            const falsePath = this.stmt(stmt.else, promise);
+            const falsePath = this.stmt(stmt.else);
             falsePathSsaStack = this.ssaScopeStack.pop()!;
+
+            if (!truePath && !falsePath)
+                return undefined;
 
             // we don't need the true path
             if (this.vpReached)
@@ -526,6 +599,9 @@ class VerifiableBuilder {
 
                         ${falsePath}))`;
         } else {
+            if (!truePath)
+                return undefined;
+
             s = expandToNode`
                 (and ; if
                     ; condition
@@ -543,24 +619,33 @@ class VerifiableBuilder {
             .isEmpty();
 
         if (hasReturn) {
-            return { cond };
+            return { flowKind: 'if', cond, };
         }
 
         // SSA: merge variables from both branches
 
-        const scopeStack: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string[]> = new Map();
+        const newNamesMap: Map<ast.VariableDeclaration | ast.ParameterDeclaration, string[]> = new Map();
+
         for (const [decl, name] of [...truePathSsaStack, ...falsePathSsaStack ?? []]) {
-            const names = scopeStack.get(decl);
+            const names = newNamesMap.get(decl);
             if (names) {
                 names.push(name);
             } else {
-                scopeStack.set(decl, [name]);
+                newNamesMap.set(decl, [name]);
             }
         }
 
+        // if there wasn't an else branch, we merge with the old variable names
+        if (!stmt.else) {
+            for (const [v, newNames] of newNamesMap) {
+                newNames.push(ssaBefore.get(v)!);
+            }
+        }
+
+        // generate ssa merges
         const merges = [];
-        for (const decl of ssaBefore) {
-            const newNames = scopeStack.get(decl);
+        for (const decl of ssaBefore.keys()) {
+            const newNames = newNamesMap.get(decl);
 
             if (!newNames || newNames.length <= 1)
                 continue;
@@ -585,12 +670,10 @@ class VerifiableBuilder {
             ${joinToNode(merges, { appendNewLineIfNotEmpty: true, })}`;
     }
 
-    private blockStmt(stmt: ast.BlockStmt, promise: PromiseInline | undefined): GeneratorNode {
+    private blockStmt(stmt: ast.BlockStmt): GeneratorNode | undefined {
         const stmts = stmt.stmts.filter(ast.isStatement);
         if (stmts.length === 0) {
-            return expandToNode`
-                ; empty block
-                true`;
+            return undefined;
         }
 
         // flatten out nested blocks
@@ -607,10 +690,12 @@ class VerifiableBuilder {
             stmts.splice(idx, 0, ...bs);
         }
 
-        let ss: (GeneratorNode | IfFlow)[] = [];
+        let ss: (GeneratorNode | Flow)[] = [];
         for (let i = 0; i < stmts.length; i++) {
 
-            ss.push(this.stmt(stmts[i], promise));
+            const r = this.stmt(stmts[i]);
+            if (r)
+                ss.push(r);
 
             if (this.vpReached)
                 break;
@@ -619,26 +704,27 @@ class VerifiableBuilder {
         // to (flow ... (flow ...))
         let s;
         do {
-            const flowIdx = ss.findLastIndex(isIfFlow);
+            const flowIdx = ss.findLastIndex(isFlow);
             if (flowIdx === -1) {
                 const a = ss as GeneratorNode[];
                 if (s)
                     a.push(s);
 
-                s = this.ands(a);
+                if (a.length !== 0)
+                    s = this.ands(a);
                 break;
             }
 
             const suffix = (ss as GeneratorNode[]).splice(flowIdx + 1);
 
             // remove the flow
-            const flow = ss.pop() as IfFlow;
+            const flow = ss.pop() as Flow;
 
             const flowNeg = expandToNode`
                 (not ; negated condition
                     ${flow.cond})`;
 
-            s = this.ands([flowNeg, ...suffix], undefined, 'if flow typing');
+            s = this.ands([flowNeg, ...suffix], undefined, `${flow.flowKind} flow`);
         } while (ss.length > 0);
 
         return s;
@@ -664,9 +750,9 @@ class VerifiableBuilder {
     }
 
     private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration): GeneratorNode;
-    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMerge: true): string;
+    private declareVar(stmt: ast.VariableDeclaration | ast.ParameterDeclaration, ssaRename: true): string;
 
-    private declareVar(decl: ast.VariableDeclaration | ast.ParameterDeclaration, ssaMerge?: true): GeneratorNode | string {
+    private declareVar(decl: ast.VariableDeclaration | ast.ParameterDeclaration, ssaRename?: true): GeneratorNode | string {
         const t = this.srv.TypeService.getReferableDeclType(decl);
         if (isErrorTy(t))
             throw new Error('Error type found in variable declaration');
@@ -693,7 +779,7 @@ class VerifiableBuilder {
 
         this.varDecls.push(vDecl);
 
-        if (ssaMerge)
+        if (ssaRename)
             return name;
 
         if (ast.isParameterDeclaration(decl))
@@ -701,14 +787,14 @@ class VerifiableBuilder {
 
         const rhs = this.expr(decl.initial, undefined);
         const initialization = expandToNode`
-                (=
-                    ${name}
-                    ${rhs})`;
+            (=
+                ${name}
+                ${rhs})`;
 
         return initialization;
     }
 
-    private assign(stmt: ast.AssignmentStmt): GeneratorNode {
+    private findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | ast.ParameterDeclaration {
 
         if (!ast.isElementReferenceExpr(stmt.left) && !ast.isPostfixExpr(stmt.left))
             throw new Error('Impossible lefthand side for assignment');
@@ -732,8 +818,14 @@ class VerifiableBuilder {
             } else if (ast.isPostfixExpr(v)) {
                 v = v.left;
             } else
-                throw new Error('Complex left-hand side not yet implemented');
+                throw new Error('Impossible left hand side');
+
         }
+        return leftMost;
+    }
+
+    private assign(stmt: ast.AssignmentStmt): GeneratorNode {
+        const leftMost = this.findLeftMostVar(stmt);
 
         const oldName = this.varToLatestSsaName.get(leftMost);
         if (!oldName)
@@ -1155,7 +1247,11 @@ class VerifiableBuilder {
         }
 
         if (ast.isCallable(ref)) {
-            return this.fnDecls.get(ref) ?? expandToNode`${this.declareFn(ref)}`;
+            const eff = ast.isFunctionDefinition(ref) && ref.effectful;
+
+            // always redeclare if effectful function, otherwise only if needed
+            const name = eff ? undefined : this.fnNamesLatest.get(ref);
+            return expandToNode`${name ?? this.declareFn(ref)}`;
         }
 
         const p = promise?.args.get(ref);
@@ -1185,6 +1281,12 @@ class VerifiableBuilder {
         }
 
         if (ast.isCallExprSuffix(suff)) {
+            if (suff.args.length === 0) {
+                return expandToNode`
+                    ; call
+                    ${left}`;
+            }
+
             const args = suff.args.map(a => this.expr(a, promise));
 
             return expandToNode`
@@ -1319,9 +1421,26 @@ class VerifiableBuilder {
                 this.srv.TypeService.builtins.all.bool
         );
 
-        this.fnDecls.set(ref, expandToNode`(declare-fun ${ref.name} (${params.join('')}) ${ret})`);
+        // redeclarations
+        const cnt = this.fnDecls.filter(([f]) => f === ref).length;
 
-        return ref.name;
+        const line = ref.$cstNode?.range.start.line;
+        const char = ref.$cstNode?.range.start.character;
+
+        const name = `${ref.name}@${line}_${char}$${cnt}`;
+
+        const decl = expandToNode`
+            (declare-fun ${name}
+                ( ; args
+                    ${joinToNode(params, { appendNewLineIfNotEmpty: true, })}
+                )
+                ; ret
+                ${ret})`;
+
+        this.fnDecls.push([ref, decl]);
+        this.fnNamesLatest.set(ref, name);
+
+        return name;
     }
 }
 
