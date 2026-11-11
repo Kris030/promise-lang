@@ -1,7 +1,7 @@
+import { AstUtils, DocumentSegment, WorkspaceCache } from 'langium';
+import { ConstEvaluator, isConstBooleanValue } from './eval.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { expandToNode, joinToNode } from 'langium/generate';
-import { DocumentSegment, WorkspaceCache } from 'langium';
-import { ConstEvaluator, isConstBooleanValue } from './eval.js';
 import { VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
 
@@ -13,7 +13,7 @@ export type BasicBlockBranch = {
 export type BasicBlock = {
     readonly statements: ast.Statement[];
     readonly containerNode: ast.BlockStmt | ast.LoopStmt | ast.WhileLoopStmt | ast.IfStmt | 'entry' | 'exit';
-    readonly branches: Set<BasicBlockBranch>;
+    readonly branches: BasicBlockBranch[];
 };
 
 export type ControlFlowGraph = {
@@ -208,11 +208,13 @@ class ControlFlowGraphBuildHelper {
     entry: number = -1;
     exit: number = -1;
 
+    readonly loops: Map<ast.WhileLoopStmt | ast.LoopStmt, { exit: number; header: number; }> = new Map();
+
     insertNewBlock(containerNode: BasicBlock['containerNode']): number {
         return this.blocks.push({
-            branches: new Set(),
             statements: [],
             containerNode,
+            branches: [],
         }) - 1;
     }
 
@@ -223,11 +225,15 @@ class ControlFlowGraphBuildHelper {
     }
 
     insertEdge(from: number, to: number, reachable: BasicBlockBranch['reachable']) {
-        this.blocks[from].branches.add({ to, reachable });
+        this.blocks[from].branches.push({ to, reachable });
     }
 
     insertStmtToBlock(stmt: ast.Statement, block: number) {
-        this.blocks[block].statements.unshift(stmt);
+        try {
+            this.blocks[block].statements.unshift(stmt);
+        } catch (e) {
+            throw e;
+        }
     }
 
     private insertBlock(block: ast.BlockStmt, succ: number): number {
@@ -273,7 +279,7 @@ class ControlFlowGraphBuildHelper {
             return this.insertWhileStmt(stmt, block);
 
         if (ast.isLoopStmt(stmt))
-            return this.insertLoopStmt(stmt);
+            return this.insertLoopStmt(stmt, block);
 
         if (ast.isBlockStmt(stmt))
             return this.insertBlock(stmt, block);
@@ -300,7 +306,43 @@ class ControlFlowGraphBuildHelper {
         if (ast.isReturnStmt(stmt))
             return this.insertReturnStmt(stmt, block);
 
+        if (ast.isBreakStmt(stmt))
+            return this.insertBreakStmt(stmt, block);
+
+        if (ast.isContinueStmt(stmt))
+            return this.insertContinueStmt(stmt, block);
+
         throw new Error('unknown type of statement...?');
+    }
+
+    private insertBreakStmt(stmt: ast.BreakStmt, block: number) {
+        // return to the labeled or to the nearest loop
+        this.insertStmtToBlock(stmt, block);
+
+        const loop = stmt.label?.ref?.$container ??
+            AstUtils.getContainerOfType(stmt, n => ast.isWhileLoopStmt(n) || ast.isLoopStmt(n))!;
+
+        const loopExit = this.loops.get(loop)!.exit;
+
+        if (!this.blocks[block].branches.find(b => b.reachable === true && b.to === loopExit))
+            this.insertEdge(block, loopExit, true)
+
+        return block;
+    }
+
+    private insertContinueStmt(stmt: ast.ContinueStmt, block: number) {
+        // return to the labeled or to the nearest loop
+        this.insertStmtToBlock(stmt, block);
+
+        const loop = stmt.label?.ref?.$container ??
+            AstUtils.getContainerOfType(stmt, n => ast.isWhileLoopStmt(n) || ast.isLoopStmt(n))!;
+
+        const loopHead = this.loops.get(loop)!.header;
+
+        if (!this.blocks[block].branches.find(b => b.reachable === true && b.to === loopHead))
+            this.insertEdge(block, loopHead, true)
+
+        return block;
     }
 
     private insertAssignmentStmt(stmt: ast.AssignmentStmt, block: number): number {
@@ -326,8 +368,10 @@ class ControlFlowGraphBuildHelper {
         return block;
     }
 
-    private insertLoopStmt(stmt: ast.LoopStmt): number {
+    private insertLoopStmt(stmt: ast.LoopStmt, exit: number): number {
         const header = this.insertNewBlock(stmt);
+        this.loops.set(stmt, { header, exit, });
+
         const body = this.insertBlock(stmt.block, header);
 
         if (body !== header)
@@ -362,14 +406,13 @@ class ControlFlowGraphBuildHelper {
         const header = this.insertNewBlock(stmt);
         const body = this.insertBlock(stmt.block, header);
 
-        const val = this.services.ConstEvaluator.evaluateConstExpr(stmt.condition);
-        const v = isConstBooleanValue(val) ? val.val : null;
-
-        this.insertEdge(header, body, v ?? { e: stmt.condition, neg: false });
-        this.insertEdge(header, exit, v === null ? { e: stmt.condition, neg: true } : !v);
+        this.insertEdge(header, body, { e: stmt.condition, neg: false, });
+        this.insertEdge(header, exit, { e: stmt.condition, neg: true, });
 
         // this.insertStmtToBlock(stmt, header);
         // this.insertExpression(stmt.condition, header);
+
+        this.loops.set(stmt, { header, exit, });
 
         return header;
     }
