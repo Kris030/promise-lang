@@ -10,12 +10,16 @@ IfStmt returns IfStmt:
     ('else' else=(BlockStmt | IfStmt))?
 ;
 
+LoopLabel returns LoopLabel:
+    name=ID ':'
+;
+
 LoopStmt returns LoopStmt:
-    'loop' block=BlockStmt
+    (label=LoopLabel)? 'loop' block=BlockStmt
 ;
 
 WhileLoopStmt returns WhileLoopStmt:
-    'while' '(' condition=Expression ')' block=BlockStmt
+    (label=LoopLabel)? 'while' '(' condition=Expression ')' block=BlockStmt
 ;
 
 BlockStmt returns BlockStmt:
@@ -30,12 +34,22 @@ ExpressionStmt returns ExpressionStmt:
     (discardReturn?='_' '=')? expr=Expression ';'
 ;
 
+ContinueStmt returns ContinueStmt:
+    'continue' (label=[LoopLabel:ID])? ';'
+;
+
+BreakStmt returns BreakStmt:
+    'break' (label=[LoopLabel:ID])? ';'
+;
+
 Statement returns Statement:
     ExpressionStmt |
     AssignmentStmt |
     WhileLoopStmt  |
+    ContinueStmt   |
     ReturnStmt     |
     BlockStmt      |
+    BreakStmt      |
     LoopStmt       |
     IfStmt
 ;

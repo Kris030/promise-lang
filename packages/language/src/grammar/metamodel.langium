@@ -86,10 +86,14 @@ interface IfStmt extends Statement {
     block: BlockStmt;
     else?: BlockStmt | IfStmt;
 }
+interface LoopLabel extends NamedElement {
+}
 interface LoopStmt extends Statement {
+    label?: LoopLabel;
     block: BlockStmt;
 }
 interface WhileLoopStmt extends Statement {
+    label?: LoopLabel;
     condition: Expression;
     block: BlockStmt;
 }
@@ -103,6 +107,12 @@ interface AssignmentStmt extends Statement {
 interface ExpressionStmt extends Statement {
     discardReturn: boolean;
     expr: Expression;
+}
+interface ContinueStmt extends Statement {
+    label?: @LoopLabel;
+}
+interface BreakStmt extends Statement {
+    label?: @LoopLabel;
 }
 
 interface Literal extends Expression {
