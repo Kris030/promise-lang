@@ -195,13 +195,13 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 return null;
 
             const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
-            if (isArrayTy(memTy) && memTy.size)
-                return { _vty: 'integer', val: memTy.size };
+            if (isArrayTy(memTy) && memTy.size !== undefined)
+                return { _vty: 'integer', val: memTy.size, };
             else
                 return null;
         } else {
-            if (isArrayTy(t) && t.size)
-                return { _vty: 'integer', val: t.size };
+            if (isArrayTy(t) && t.size !== undefined)
+                return { _vty: 'integer', val: t.size, };
             else
                 return null;
         }

@@ -1,5 +1,5 @@
 import { BuiltinIntegerTypeNames, BuiltinNumericTypeNames, builtinFloatTypeNames, builtinIntegerTypeNames, builtinNumericTypeNames, builtinSignedIntegerTypeNames } from './builtins.js';
-import { ArrayType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, Type, typeToString } from './types.js';
+import { ArrayType, ErrorType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, Type, typeToString } from './types.js';
 import { CheckSatResult, Context, DatatypeExpr, Expr, FuncInterp, Solver, Z3_sort_kind, init as Z3init, } from 'z3-solver';
 import { GeneratorNode, expandToNode, joinToNode, toString as langiumGenerate } from 'langium/generate';
 import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit } from './utils.js';
@@ -730,6 +730,48 @@ class VerifiableBuilder {
         return s;
     }
 
+    private createTempVar(name: string, t: Exclude<Type, ErrorType>, astNode: ast.Element, initial?: ast.Expression | GeneratorNode) {
+
+        const l = astNode.$cstNode?.range.start.line;
+        const c = astNode.$cstNode?.range.start.character;
+        const nameN = `${name}@${l}_${c}`;
+
+        let promises;
+        if (t.promises && t.promises.length > 0) {
+            const n = expandToNode`${nameN}`;
+
+            const ps = t.promises
+                .map(p => this.applyPromise(p, n, t))
+                .map(p => expandToNode`
+                    (assert
+                        ${p})`);
+
+            promises = expandToNode`${joinToNode(ps, { appendNewLineIfNotEmpty: true, })}`;
+        }
+
+        const ty = this.typeToSmtTy(t);
+        let vDecl = expandToNode`
+            (declare-const ${nameN} ${ty})
+            ${promises}`;
+
+        if (initial) {
+            const rhs = ast.isExpression(initial) ? this.expr(initial, undefined) : initial;
+            const initialization = expandToNode`
+                (=
+                    ${nameN}
+                    ${rhs})`;
+
+            vDecl = expandToNode`
+                ${vDecl}
+                (assert
+                    ${initialization})`;
+        }
+
+        this.varDecls.push(vDecl);
+
+        return nameN;
+    }
+
     private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration) {
         if (!decl.$cstNode)
             throw new Error('CST node not found for variable declaration or parameter declaration');
@@ -898,7 +940,7 @@ class VerifiableBuilder {
                     throw new Error(`Unsupported type for div-by-zero promise: ${typeToString(subjectType)}`);
 
                 case 'index-in-range':
-                    if (p.size)
+                    if (p.size !== undefined)
                         return expandToNode`
                             ; index in range
                             (bvult
@@ -1144,7 +1186,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isBooleanLiteral(expr)) {
-            return expandToNode`(${expr.val ? 'true' : 'false'})`;
+            return expandToNode`${expr.val ? 'true' : 'false'}`;
         }
 
         if (ast.isCharLiteral(expr)) {
@@ -1182,18 +1224,66 @@ class VerifiableBuilder {
                     ${joinToNode(members, { appendNewLineIfNotEmpty: true, })})`;
         }
 
-        // TODO: ArrayLiteral
-        // TODO: StringLiteral
+        if (ast.isArrayLiteral(expr)) {
+            // all zeros by default
+            const ty = this.srv.TypeService.getExpressionType(expr);
+            if (!isArrayTy(ty) || isErrorTy(ty.elem))
+                throw new Error('????');
+
+            if (ty.size === undefined)
+                throw new Error('Variable size array unsupported');
+
+            const t = this.arrayTyToTy(ty);
+
+            const defaultVar = this.createTempVar('arrayDefault', ty.elem, expr);
+            let s = expandToNode`((as const ${t}) ${defaultVar})`;
+
+            const sz = getSizeTypeBits();
+            for (let i = 0; i < ty.size; i++) {
+                const idx = i < expr.elements.length ? i : expr.elements.length - 1;
+                const e = expr.elements[idx];
+                const es = this.expr(e, promise);
+
+                const bvi = `(_ bv${i} ${sz})`;
+
+                s = expandToNode`
+                    (store
+                        ${s}
+                        (${bvi})
+                        ${es})`;
+            }
+
+            return s;
+        }
+
+        if (ast.isStringLiteral(expr)) {
+            const str = expr.val;
+
+            const t = this.arrayTyToTy({
+                _ty: 'array',
+                elem: this.srv.TypeService.builtins.all.char,
+                size: str.length,
+            });
+
+            let s = expandToNode`((as const ${t}) 0)`;
+
+            for (let i = 0; i < str.length; i++) {
+                const c = expandToNode`(_ Char ${str.charCodeAt(i)}`;
+                s = expandToNode`(store ${s} ${i} ${c})`;
+            }
+
+            return s;
+        }
 
         throw new Error(`Unsupported literal type: ${expr.$type}`);
     }
 
-    public arraySizeExprToSmtLib(expr: ast.ArraySizeExpression, promise: PromiseInline | undefined): GeneratorNode {
+    public arraySizeExprToSmtLib(expr: ast.ArraySizeExpression): GeneratorNode {
         const num = this.srv.ConstEvaluator.evaluateArraySizeExpression(expr)?.val;
-        if (!num)
+        if (num === undefined)
             throw new Error('Failed to evaluate array size expression');
 
-        return expandToNode`(_ bv${getSizeTypeBits()} ${num})`;
+        return expandToNode`(_ bv${num} ${getSizeTypeBits()})`;
     }
 
     public expr(expr: ast.Expression, promise: PromiseInline | undefined): GeneratorNode {
@@ -1207,7 +1297,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isArraySizeExpression(expr)) {
-            return this.arraySizeExprToSmtLib(expr, promise);
+            return this.arraySizeExprToSmtLib(expr);
         }
 
         if (ast.isLiteral(expr)) {
@@ -1343,6 +1433,11 @@ class VerifiableBuilder {
         }
     }
 
+    private arrayTyToTy(t: ArrayType): GeneratorNode {
+        const elem = this.typeToSmtTy(t.elem);
+        return expandToNode`(Array (_ BitVec ${getSizeTypeBits()}) ${elem})`;
+    }
+
     private typeToSmtTy(t: Type): GeneratorNode {
         if (isErrorTy(t))
             throw new Error('cannot convert error type to smt type');
@@ -1350,8 +1445,9 @@ class VerifiableBuilder {
         if (isFunctionTy(t))
             throw new Error('function types are not supported for verification yet');
 
-        if (isArrayTy(t))
-            throw new Error('array types are not supported for verification yet');
+        if (isArrayTy(t)) {
+            return this.arrayTyToTy(t);
+        }
 
         if (this.srv.TypeService.isPrimitiveType(t))
             return this.primitiveTypeToSmtTy(t);
