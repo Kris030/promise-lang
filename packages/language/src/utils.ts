@@ -110,6 +110,31 @@ export const getIntTypeBits = (t: BuiltinIntegerTypeNames): 8 | 16 | 32 | 64 | 1
     }
 };
 
+export const getIntTypeRange = (t: BuiltinIntegerTypeNames): [bigint, bigint] => {
+    switch (t) {
+        case 'u8':
+        case 'u16':
+        case 'u32':
+        case 'u64':
+        case 'u128':
+        case 'usize':
+            return [0n, (1n << BigInt(getIntTypeBits(t))) - 1n];
+
+        case 'i8':
+        case 'i16':
+        case 'i32':
+        case 'i64':
+        case 'i128':
+        case 'isize':
+            const m = 1n << BigInt(getIntTypeBits(t) - 1);
+            return [-m, m - 1n];
+
+        default:
+            const _exhaust: never = t;
+            return _exhaust;
+    }
+};
+
 export type FloatRoundingMode =
     'RNE' |
     'RNA' |
@@ -151,6 +176,9 @@ export function promiseToString(p: ast.PromiseAttachment | GeneratedPromiseAttac
         case 'index-in-range': return `{ $ < ${(p.size ? `${p.size}usize` : `array_size(${p.array.$cstNode?.text})`)} }`;
 
         case 'div-by-zero': return `{ $ != ${zero(p.type)} }`;
+
+        // TODO: better?
+        case 'cast-in-range': return `{ ${p.range[0]} <= $ && $ <= ${p.range[1]} }`;
 
         default:
             const _exhaust: never = k;
