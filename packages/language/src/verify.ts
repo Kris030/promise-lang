@@ -1122,7 +1122,7 @@ class VerifiableBuilder {
 
             case '!':
             case '~':
-                throw new Error(`Unsupported unary operator for floats: ${op} `);
+                throw new Error(`Unsupported unary operator for floats: ${op}`);
 
             default:
                 const exhaust: never = op;
@@ -1137,7 +1137,7 @@ class VerifiableBuilder {
 
             case '!':
             case '~':
-                throw new Error(`Unsupported unary operator for integers: ${op} `);
+                throw new Error(`Unsupported unary operator for integers: ${op}`);
 
             default:
                 const exhaust: never = op;
@@ -1152,7 +1152,7 @@ class VerifiableBuilder {
             case '+':
             case '-':
             case '~':
-                throw new Error(`Unsupported unary operator for booleans: ${op} `);
+                throw new Error(`Unsupported unary operator for booleans: ${op}`);
 
             default:
                 const exhaust: never = op;
@@ -1218,7 +1218,7 @@ class VerifiableBuilder {
             case '*': return expandToNode`(bvmul ${l} ${r})`;
             case '/': return expandToNode`(bv${s}div ${l} ${r})`;
             case '==': return expandToNode`(= ${l} ${r})`;
-            case '!=': return expandToNode`(not(= ${l} ${r}))`;
+            case '!=': return expandToNode`(not (= ${l} ${r}))`;
 
             case '%': throw new Error(`TODO: implement modulo for integers`);
             // return sg ? null : expandToNode`(bvurem ${ l } ${ r })`;
@@ -1240,7 +1240,7 @@ class VerifiableBuilder {
 
             case '&&':
             case '||':
-                throw new Error(`Unsupported binary operator for integers: ${op} `);
+                throw new Error(`Unsupported binary operator for integers: ${op}`);
 
             default:
                 const exhaust: never = op;
@@ -1253,7 +1253,7 @@ class VerifiableBuilder {
             case '&&': return expandToNode`(and ${l} ${r})`;
             case '||': return expandToNode`(or ${l} ${r})`;
             case '==': return expandToNode`(= ${l} ${r})`;
-            case '!=': return expandToNode`(not(= ${l} ${r}))`;
+            case '!=': return expandToNode`(not (= ${l} ${r}))`;
 
             case '+':
             case '-':
@@ -1269,7 +1269,7 @@ class VerifiableBuilder {
             case '^':
             case '>>':
             case '<<':
-                throw new Error(`Unsupported binary operator for booleans: ${op} `);
+                throw new Error(`Unsupported binary operator for booleans: ${op}`);
 
             default:
                 const exhaust: never = op;
@@ -1284,15 +1284,15 @@ class VerifiableBuilder {
         const t = this.srv.TypeService.getExpressionType(expr.left);
 
         if (this.srv.TypeService.isPrimitiveType(t, 'f32', 'f64'))
-            return this.floatBinaryExpr(l, r, /* t.ref.name, */ expr.operator);
+            return this.floatBinaryExpr(l, r, expr.operator);
 
         if (this.srv.TypeService.isPrimitiveType(t, ...builtinIntegerTypeNames))
             return this.intBinaryExpr(l, r, t.ref.name, expr.operator);
 
         if (this.srv.TypeService.isPrimitiveType(t, 'bool'))
-            return this.boolBinaryExpr(l, r, /* t.ref.name, */ expr.operator);
+            return this.boolBinaryExpr(l, r, expr.operator);
 
-        throw new Error(`Unsupported type for binary operation(${expr.operator}): ${typeToString(t)} `);
+        throw new Error(`Unsupported type for binary operation(${expr.operator}): ${typeToString(t)}`);
     }
 
     public literalExprToSmtLib(expr: ast.Literal, promise: PromiseInline | undefined): GeneratorNode {
@@ -1310,7 +1310,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isBooleanLiteral(expr)) {
-            return expandToNode`${expr.val ? 'true' : 'false'} `;
+            return expandToNode`${expr.val ? 'true' : 'false'}`;
         }
 
         if (ast.isCharLiteral(expr)) {
@@ -1334,17 +1334,17 @@ class VerifiableBuilder {
 
             // surrounding it with parentheses would result in: invalid function application, arguments missing
             if (expr.ty.ref.name === 'unit')
-                return expandToNode`mk - unit`;
+                return expandToNode`mk-unit`;
 
             const constructor = this.structDecls.get(expr.ty.ref)?.constructor ?? null;
 
             if (constructor === null)
-                throw new Error(`struct literal type not declared: ${expr.ty.ref.name} `);
+                throw new Error(`struct literal type not declared: ${expr.ty.ref.name}`);
 
             const members = expr.members.map(m => this.expr(m.value, promise));
 
             return expandToNode`
-                            (${constructor}
+                (${constructor}
                     ${joinToNode(members, { appendNewLineIfNotEmpty: true, })})`;
         }
 
