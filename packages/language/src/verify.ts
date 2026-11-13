@@ -1,12 +1,15 @@
-import { BuiltinIntegerTypeNames, BuiltinNumericTypeNames, builtinFloatTypeNames, builtinIntegerTypeNames, builtinNumericTypeNames, builtinSignedIntegerTypeNames } from './builtins.js';
-import { ArrayType, ErrorType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, Type, typeToString } from './types.js';
-import { CheckSatResult, Context, DatatypeExpr, Expr, FuncInterp, Solver, Z3_sort_kind, init as Z3init, } from 'z3-solver';
+import { BuiltinIntegerTypeNames, BuiltinNumericTypeNames, BuiltinSignedIntegerTypeNames, builtinFloatTypeNames, builtinIntegerTypeNames, builtinNumericTypeNames, builtinSignedIntegerTypeNames } from './builtins.js';
+import { ArrayType, ErrorType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, StructType, Type, typesCompatible, typeToString } from './types.js';
+import { CheckSatResult, Context, DatatypeExpr, Expr, FuncInterp, Model, Solver, Z3_sort_kind, init as Z3init, } from 'z3-solver';
 import { GeneratorNode, expandToNode, joinToNode, toString as langiumGenerate } from 'langium/generate';
-import { getFloatRoundingMode, getIntTypeBits, getSizeTypeBits, parseCharLit } from './utils.js';
+import { getFloatRoundingMode, getIntTypeBits, getIntTypeRange, getSizeTypeBits, parseCharLit } from './utils.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { AstNode, AstUtils, WorkspaceCache } from 'langium';
 import { CancellationToken } from 'vscode-languageserver';
 import * as ast from './generated/ast.js';
+
+const FLOAT32_BITS = '8 24';
+const FLOAT64_BITS = '11 53';
 
 // for debug console
 const generate = langiumGenerate;
@@ -15,7 +18,6 @@ type Flow = {
     flowKind: 'if' | 'while';
     cond: GeneratorNode;
 };
-
 
 const isFlow = (x: object): x is Flow => 'flowKind' in x && 'cond' in x;
 
@@ -39,8 +41,8 @@ export type VerificationPoint = {
         { t: 'assign', node: NonNullable<ast.AssignmentStmt['val']> } |
         { t: 'return', node: NonNullable<ast.ReturnStmt['expr']> } |
         { t: 'param', node: ast.CallExprSuffix['args'][number] } |
-        { t: 'index', node: ast.IndexExprSuffix['idx'] }
-        // TODO: { t: 'cast', node: ast.CastExpression['expr'] }
+        { t: 'index', node: ast.IndexExprSuffix['idx'] } |
+        { t: 'cast', node: ast.CastExpression['expr'] }
     );
 
     promises: (ast.PromiseAttachment | GeneratedPromiseAttachment)[];
@@ -53,6 +55,9 @@ export type GeneratedPromiseAttachment = {
 } | {
     kind: 'div-by-zero';
     type: BuiltinNumericTypeNames;
+} | {
+    kind: 'cast-in-range';
+    range: [number, number] | [bigint, bigint];
 };
 
 export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
@@ -232,6 +237,66 @@ class VerificationPointBuilder {
         return [];
     }
 
+    private getVP4CastExpression(e: ast.CastExpression): ImmVP[] {
+        const fromT = this.srv.TypeService.getExpressionType(e.expr);
+        const toT = this.srv.TypeService.getTySpecType(e.to);
+
+        if (!this.srv.TypeService.canCast(fromT, toT))
+            return [];
+
+        // guaranteed by canCast
+        const to = (toT as PrimitiveType).ref.name;
+
+        let range: [number, number] | [bigint, bigint];
+        switch (to) {
+            case 'u8':
+            case 'u16':
+            case 'u32':
+            case 'u64':
+            case 'u128':
+            case 'usize':
+            case 'i8':
+            case 'i16':
+            case 'i32':
+            case 'i64':
+            case 'i128':
+            case 'isize':
+                range = getIntTypeRange(to);
+                break;
+
+            case 'f32':
+                const FLOAT32_MAX = 3.4028234663852886e+38;
+                range = [-FLOAT32_MAX, FLOAT32_MAX];
+                break;
+
+            case 'f64':
+                const FLOAT64_MAX = Number.MAX_VALUE;
+                range = [-FLOAT64_MAX, FLOAT64_MAX];
+                break;
+
+            case 'unit':
+            case 'bool':
+                throw new Error(`Casting to ${to} is not supported`);
+
+            case 'char':
+                // 32 bit integer
+                range = [0n, 0xFFFFFFFFn];
+                break;
+
+            default:
+                const exhaust: never = to;
+                return exhaust;
+        }
+
+        return [{
+            point: { t: 'cast', node: e.expr, },
+            promises: [{
+                kind: 'cast-in-range',
+                range,
+            }],
+        }];
+    }
+
     private getVP4AstNode(e: AstNode, fn: ast.FunctionDefinition): ImmVP[] {
         if (ast.isCallExprSuffix(e))
             return this.getVP4CallExprSuffix(e);
@@ -250,6 +315,9 @@ class VerificationPointBuilder {
 
         if (ast.isStructLiteralMember(e))
             return this.getVP4StructLiteralMember(e);
+
+        if (ast.isCastExpression(e))
+            return this.getVP4CastExpression(e);
 
         if (ast.isExpression(e))
             return this.getVP4Expression(e);
@@ -485,13 +553,13 @@ class VerifiableBuilder {
 
     whileStmt(stmt: ast.WhileLoopStmt): GeneratorNode | Flow | undefined {
 
-        const usedVariables = AstUtils.streamAllContents(stmt.block)
+        const usedVariables = new Set(AstUtils.streamAllContents(stmt.block)
             .filter(ast.isAssignmentStmt)
-            .map(a => this.findLeftMostVar(a));
+            .map(a => findLeftMostVar(a)));
 
         // rename all variables to discard any previous information about them
         // (for both the loop body and the statements after)
-        for (const v of new Set(usedVariables)) {
+        for (const v of usedVariables) {
             this.declareVar(v, true);
         }
 
@@ -528,7 +596,7 @@ class VerifiableBuilder {
 
         const usedVariables = AstUtils.streamAllContents(stmt.block)
             .filter(ast.isAssignmentStmt)
-            .map(a => this.findLeftMostVar(a));
+            .map(a => findLeftMostVar(a));
 
         // rename all variables to discard any previous information about them
         // (for both the loop body and the statements after)
@@ -772,7 +840,7 @@ class VerifiableBuilder {
         return nameN;
     }
 
-    private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration) {
+    private updateSsa(decl: ast.VariableDeclaration | ast.ParameterDeclaration, assignment?: ast.AssignmentStmt) {
         if (!decl.$cstNode)
             throw new Error('CST node not found for variable declaration or parameter declaration');
 
@@ -786,7 +854,8 @@ class VerifiableBuilder {
 
         this.ssaScopeStack.at(-1)?.set(decl, name);
         this.varToLatestSsaName.set(decl, name);
-        this.ssaNamesToVars.set(name, decl);
+
+        this.ssaNamesToVars.set(name, assignment ?? decl);
 
         return name;
     }
@@ -836,46 +905,16 @@ class VerifiableBuilder {
         return initialization;
     }
 
-    private findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | ast.ParameterDeclaration {
-
-        if (!ast.isElementReferenceExpr(stmt.left) && !ast.isPostfixExpr(stmt.left))
-            throw new Error('Impossible lefthand side for assignment');
-
-        // TODO: handle more complex lhs
-
-        // find the leftmost referable to rename
-        let v: ast.Expression = stmt.left;
-        let leftMost: ast.VariableDeclaration | ast.ParameterDeclaration;
-        while (true) {
-            if (ast.isElementReferenceExpr(v)) {
-                const eref = v.element.ref;
-
-                if (ast.isVariableDeclaration(eref) || ast.isParameterDeclaration(eref)) {
-                    leftMost = eref;
-                    break;
-                } else if (ast.isStructMemberDeclaration(eref))
-                    throw new Error(`Can't directly refer to struct member ${eref.$container.name}.${eref.name}`);
-                else // TODO: callable
-                    throw new Error(`Callable???`);
-            } else if (ast.isPostfixExpr(v)) {
-                v = v.left;
-            } else
-                throw new Error('Impossible left hand side');
-
-        }
-        return leftMost;
-    }
-
     private assign(stmt: ast.AssignmentStmt): GeneratorNode {
-        const leftMost = this.findLeftMostVar(stmt);
+        const leftMost = findLeftMostVar(stmt);
 
         const oldName = this.varToLatestSsaName.get(leftMost);
         if (!oldName)
             throw new Error('SSA name not found for variable declaration or parameter declaration');
 
-        const newVarName = this.updateSsa(leftMost);
-        const lhs = this.expr(stmt.left, undefined);
         const rhs = this.expr(stmt.val, undefined);
+        const newVarName = this.updateSsa(leftMost, stmt);
+        const lhs = this.expr(stmt.left, undefined);
 
         const t = this.srv.TypeService.getReferableDeclType(leftMost);
         if (isErrorTy(t))
@@ -906,6 +945,121 @@ class VerifiableBuilder {
                 ${rhs})`;
     }
 
+    private applyDivByZeroPromise(subject: GeneratorNode, subjectType: Type): GeneratorNode {
+        if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinIntegerTypeNames)) {
+            return expandToNode`
+                ; div-by-zero for integers
+                (not
+                    (=
+                        ; subject
+                        ${subject}
+
+                        (_ bv0 ${getIntTypeBits(subjectType.ref.name)})))`;
+        }
+
+        if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinFloatTypeNames)) {
+            return expandToNode`
+                ; div-by-zero for floats
+                (not
+                    (=
+                        ; subject
+                        ${subject}
+
+                        ((_ to_fp 8 24) RNE 0.0)))`;
+        }
+
+        throw new Error(`Unsupported type for div-by-zero promise: ${typeToString(subjectType)}`);
+    }
+
+    private applyIndexInRangePromise(p: GeneratedPromiseAttachment & { kind: 'index-in-range'; }, subject: GeneratorNode, subjectType: Type): GeneratorNode {
+
+        if (p.size !== undefined) {
+            return expandToNode`
+                ; index in range
+                (bvult
+                    ; subject
+                    ${subject}
+
+                    (_ bv${p.size} ${getSizeTypeBits()}))`;
+        }
+
+        // TODO: support index checking of runtime sized arrays
+        // introduce some abstract value for array_size(arr)?
+        // (since we can't know it at compile time)
+        throw new Error(`Index checking for runtime sized arrays is not yet supported`);
+    }
+
+    private applyCastInRangePromise(p: GeneratedPromiseAttachment & { kind: 'cast-in-range'; }, subject: GeneratorNode, subjectType: Type): GeneratorNode {
+
+        if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinIntegerTypeNames)) {
+            let [min, max] = p.range;
+            const bits = getIntTypeBits(subjectType.ref.name);
+
+            const [srcTmin, srcMax] = getIntTypeRange(subjectType.ref.name);
+
+            min = min < srcTmin ? srcTmin : min;
+            max = max > srcMax ? srcMax : max;
+
+            const bvMin = min < 0 ? `(bvneg (_ bv${-min} ${bits}))` : `(_ bv${min} ${bits})`;
+            const bvMax = max < 0 ? `(bvneg (_ bv${-max} ${bits}))` : `(_ bv${max} ${bits})`;
+
+            return expandToNode`
+                ; cast in range for integers
+                (and
+                    (bvuge
+                        ; subject
+                        ${subject}
+
+                        ${bvMin})
+
+                    (bvule
+                        ; subject
+                        ${subject}
+
+                        ${bvMax}))`;
+        }
+
+        if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinFloatTypeNames)) {
+            const [min, max] = p.range;
+
+            return expandToNode`
+                ; cast in range for floats
+                (and
+                    (fp.geq
+                        ; subject
+                        ${subject}
+
+                        ((_ to_fp 8 24) RNE ${min}))
+
+                    (fp.leq
+                        ; subject
+                        ${subject}
+
+                        ((_ to_fp 8 24) RNE ${max})))`;
+        }
+
+        if (this.srv.TypeService.isPrimitiveType(subjectType, 'char')) {
+            const [min, max] = p.range;
+
+            return expandToNode`
+                ; cast in range for char
+                (and
+                    (char.>=
+                        ; subject
+                        ${subject}
+
+                        (_ Char ${min}))
+
+                    (char.<=
+                        ; subject
+                        ${subject}
+
+                        (_ Char ${max})))`;
+        }
+
+        throw new Error(`Unsupported type for cast -in -range promise: ${typeToString(subjectType)} `);
+    }
+
     private applyPromise(
         p: ast.PromiseAttachment | GeneratedPromiseAttachment,
         subject: GeneratorNode,
@@ -917,42 +1071,13 @@ class VerifiableBuilder {
 
             switch (k) {
                 case 'div-by-zero':
-                    if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinIntegerTypeNames))
-                        return expandToNode`
-                            ; div-by-zero for integers
-                            (not
-                                (=
-                                    ; subject
-                                    ${subject}
-
-                                    (_ bv0 ${getIntTypeBits(subjectType.ref.name)})))`;
-
-                    if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinFloatTypeNames))
-                        return expandToNode`
-                            ; div-by-zero for floats
-                            (not
-                                (=
-                                    ; subject
-                                    ${subject}
-
-                                    ((_ to_fp 8 24) RNE 0.0)))`;
-
-                    throw new Error(`Unsupported type for div-by-zero promise: ${typeToString(subjectType)}`);
+                    return this.applyDivByZeroPromise(subject, subjectType);
 
                 case 'index-in-range':
-                    if (p.size !== undefined)
-                        return expandToNode`
-                            ; index in range
-                            (bvult
-                                ; subject
-                                ${subject}
+                    return this.applyIndexInRangePromise(p, subject, subjectType);
 
-                                (_ bv${p.size} ${getSizeTypeBits()}))`;
-
-                    // TODO: support index checking of runtime sized arrays
-                    // introduce some abstract value for array_size(arr)?
-                    // (since we can't know it at compile time)
-                    throw new Error(`Index checking for runtime sized arrays is not yet supported`);
+                case 'cast-in-range':
+                    return this.applyCastInRangePromise(p, subject, subjectType);
 
                 default:
                     const _exhaust: never = k;
@@ -966,8 +1091,7 @@ class VerifiableBuilder {
 
             return expandToNode`
                 ; anonym promise: ${att.$cstNode?.text}
-                ${e}
-            `;
+                ${e}`;
         }
 
         if (!att.promise.ref)
@@ -986,9 +1110,9 @@ class VerifiableBuilder {
 
         const e = this.expr(att.promise.ref.expr, promise);
         return expandToNode`
-            ; named promise: ${att.$cstNode?.text}
+                            ; named promise: ${att.$cstNode?.text}
             ${e}
-        `;
+                        `;
     }
 
     private floatPrefixUnaryExpr(e: GeneratorNode, op: ast.PrefixUnaryExpr['operator']): GeneratorNode {
@@ -998,7 +1122,7 @@ class VerifiableBuilder {
 
             case '!':
             case '~':
-                throw new Error(`Unsupported unary operator for floats: ${op}`);
+                throw new Error(`Unsupported unary operator for floats: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1013,7 +1137,7 @@ class VerifiableBuilder {
 
             case '!':
             case '~':
-                throw new Error(`Unsupported unary operator for integers: ${op}`);
+                throw new Error(`Unsupported unary operator for integers: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1028,7 +1152,7 @@ class VerifiableBuilder {
             case '+':
             case '-':
             case '~':
-                throw new Error(`Unsupported unary operator for booleans: ${op}`);
+                throw new Error(`Unsupported unary operator for booleans: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1050,7 +1174,7 @@ class VerifiableBuilder {
             return this.charPrefixUnaryExpr(inner, expr.operator);
         } */
 
-        throw new Error(`Unsupported type for unary operation (${expr.operator}): ${typeToString(innerT)}`);
+        throw new Error(`Unsupported type for unary operation(${expr.operator}): ${typeToString(innerT)} `);
     }
 
     private floatBinaryExpr(l: GeneratorNode, r: GeneratorNode, /* t: BuiltinFloatTypeNames, */ op: ast.BinaryExpr['operator']): GeneratorNode {
@@ -1061,7 +1185,7 @@ class VerifiableBuilder {
             case '*': return expandToNode`(fp.mul ${rm} ${l} ${r})`;
             case '/': return expandToNode`(fp.div ${rm} ${l} ${r})`;
             case '==': return expandToNode`(fp.eq ${l} ${r})`;
-            case '!=': return expandToNode`(not (fp.eq ${l} ${r}))`;
+            case '!=': return expandToNode`(not(fp.eq ${l} ${r}))`;
             case '%': return expandToNode`(fp.rem ${l} ${r})`;
             case '<': return expandToNode`(fp.lt ${l} ${r})`;
             case '<=': return expandToNode`(fp.leq ${l} ${r})`;
@@ -1075,7 +1199,7 @@ class VerifiableBuilder {
             case '^':
             case '|':
             case '||':
-                throw new Error(`Unsupported binary operator for floats: ${op}`);
+                throw new Error(`Unsupported binary operator for floats: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1094,10 +1218,10 @@ class VerifiableBuilder {
             case '*': return expandToNode`(bvmul ${l} ${r})`;
             case '/': return expandToNode`(bv${s}div ${l} ${r})`;
             case '==': return expandToNode`(= ${l} ${r})`;
-            case '!=': return expandToNode`(not (= ${l} ${r}))`;
+            case '!=': return expandToNode`(not(= ${l} ${r}))`;
 
             case '%': throw new Error(`TODO: implement modulo for integers`);
-            // return sg ? null : expandToNode`(bvurem ${l} ${r})`;
+            // return sg ? null : expandToNode`(bvurem ${ l } ${ r })`;
 
             case '<': return expandToNode`(bv${s}lt ${l} ${r})`;
             case '<=': return expandToNode`(bv${s}le ${l} ${r})`;
@@ -1116,7 +1240,7 @@ class VerifiableBuilder {
 
             case '&&':
             case '||':
-                throw new Error(`Unsupported binary operator for integers: ${op}`);
+                throw new Error(`Unsupported binary operator for integers: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1129,7 +1253,7 @@ class VerifiableBuilder {
             case '&&': return expandToNode`(and ${l} ${r})`;
             case '||': return expandToNode`(or ${l} ${r})`;
             case '==': return expandToNode`(= ${l} ${r})`;
-            case '!=': return expandToNode`(not (= ${l} ${r}))`;
+            case '!=': return expandToNode`(not(= ${l} ${r}))`;
 
             case '+':
             case '-':
@@ -1145,7 +1269,7 @@ class VerifiableBuilder {
             case '^':
             case '>>':
             case '<<':
-                throw new Error(`Unsupported binary operator for booleans: ${op}`);
+                throw new Error(`Unsupported binary operator for booleans: ${op} `);
 
             default:
                 const exhaust: never = op;
@@ -1168,7 +1292,7 @@ class VerifiableBuilder {
         if (this.srv.TypeService.isPrimitiveType(t, 'bool'))
             return this.boolBinaryExpr(l, r, /* t.ref.name, */ expr.operator);
 
-        throw new Error(`Unsupported type for binary operation (${expr.operator}): ${typeToString(t)}`);
+        throw new Error(`Unsupported type for binary operation(${expr.operator}): ${typeToString(t)} `);
     }
 
     public literalExprToSmtLib(expr: ast.Literal, promise: PromiseInline | undefined): GeneratorNode {
@@ -1186,7 +1310,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isBooleanLiteral(expr)) {
-            return expandToNode`${expr.val ? 'true' : 'false'}`;
+            return expandToNode`${expr.val ? 'true' : 'false'} `;
         }
 
         if (ast.isCharLiteral(expr)) {
@@ -1210,17 +1334,17 @@ class VerifiableBuilder {
 
             // surrounding it with parentheses would result in: invalid function application, arguments missing
             if (expr.ty.ref.name === 'unit')
-                return expandToNode`mk-unit`;
+                return expandToNode`mk - unit`;
 
             const constructor = this.structDecls.get(expr.ty.ref)?.constructor ?? null;
 
             if (constructor === null)
-                throw new Error(`struct literal type not declared: ${expr.ty.ref.name}`);
+                throw new Error(`struct literal type not declared: ${expr.ty.ref.name} `);
 
             const members = expr.members.map(m => this.expr(m.value, promise));
 
             return expandToNode`
-                (${constructor}
+                            (${constructor}
                     ${joinToNode(members, { appendNewLineIfNotEmpty: true, })})`;
         }
 
@@ -1249,7 +1373,7 @@ class VerifiableBuilder {
                 s = expandToNode`
                     (store
                         ${s}
-                        (${bvi})
+                        ${bvi}
                         ${es})`;
             }
 
@@ -1323,7 +1447,117 @@ class VerifiableBuilder {
             return this.promiseCheckExpr(expr, promise);
         }
 
+        if (ast.isCastExpression(expr)) {
+            return this.castExpr(expr, promise);
+        }
+
         throw new Error(`Unsupported expression type: ${expr.$type}`);
+    }
+
+    private castExpr(expr: ast.CastExpression, promise: PromiseInline | undefined): GeneratorNode {
+        const e = this.expr(expr.expr, promise);
+
+        const fromT = this.srv.TypeService.getExpressionType(expr.expr);
+        const toT = this.srv.TypeService.getTySpecType(expr.to);
+
+        if (!this.srv.TypeService.isPrimitiveType(fromT) || !this.srv.TypeService.isPrimitiveType(toT))
+            throw new Error(`Can't cast non primitive type ${typeToString(fromT)} to ${typeToString(toT)}`);
+
+        if (typesCompatible(fromT, toT)) {
+            return e;
+        }
+
+        // // key: from, value: to
+        // castMatrix: {
+        //     unit: [],
+        //     bool: [],
+        //     char: integers,
+        //     u8: numerics,
+        //     u16: numerics,
+        //     u32: numerics,
+        //     u64: numerics,
+        //     u128: numerics,
+        //     i8: numerics,
+        //     i16: numerics,
+        //     i32: numerics,
+        //     i64: numerics,
+        //     i128: numerics,
+        //     usize: numerics,
+        //     isize: numerics,
+        //     f32: [...integers, ...floats],
+        //     f64: [...integers, ...floats],
+        // }
+
+        // float to float
+        if (this.srv.TypeService.isPrimitiveType(fromT, 'f32', 'f64') && this.srv.TypeService.isPrimitiveType(toT, 'f32', 'f64')) {
+
+            const bits = toT.ref.name === 'f32' ? FLOAT32_BITS : FLOAT64_BITS;
+            const rm = getFloatRoundingMode();
+
+            return expandToNode`((_ to_fp ${bits}) ${rm} ${e})`;
+        }
+
+        // int to int
+        if (this.srv.TypeService.isPrimitiveType(fromT, ...builtinIntegerTypeNames) && this.srv.TypeService.isPrimitiveType(toT, ...builtinIntegerTypeNames)) {
+            const fromBits = getIntTypeBits(fromT.ref.name);
+            const toBits = getIntTypeBits(toT.ref.name);
+
+            const fromSigned = builtinSignedIntegerTypeNames.includes(fromT.ref.name as BuiltinSignedIntegerTypeNames);
+            const toSigned = builtinSignedIntegerTypeNames.includes(toT.ref.name as BuiltinSignedIntegerTypeNames);
+
+            if (fromBits <= toBits) {
+                // can potentially be negative
+                if (fromSigned && toSigned)
+                    return expandToNode`((_ sign_extend ${toBits - fromBits}) ${e})`;
+
+                // because there is a promise on the cast being in range we can be sure it won't fail
+                // if (fromSigned && !toSigned) than it fits
+                // if (!fromSigned && toSigned) than can't be negative so it also fits
+                return expandToNode`((_ zero_extend ${toBits - fromBits}) ${e})`;
+            } else {
+                return expandToNode`((_ extract ${toBits - 1} 0) ${e})`;
+            }
+        }
+
+        // int to float
+        if (this.srv.TypeService.isPrimitiveType(fromT, ...builtinIntegerTypeNames) && this.srv.TypeService.isPrimitiveType(toT, 'f32', 'f64')) {
+            const bits = toT.ref.name === 'f32' ? FLOAT32_BITS : FLOAT64_BITS;
+            const rm = getFloatRoundingMode();
+
+            const fromSigned = builtinSignedIntegerTypeNames.includes(fromT.ref.name as BuiltinSignedIntegerTypeNames);
+
+            if (fromSigned)
+                return expandToNode`((_ to_fp ${bits}) ${rm} ${e})`;
+            else
+                return expandToNode`((_ to_fp_unsigned ${bits}) ${rm} ${e})`;
+        }
+
+        // float to int
+        if (this.srv.TypeService.isPrimitiveType(fromT, 'f32', 'f64') && this.srv.TypeService.isPrimitiveType(toT, ...builtinIntegerTypeNames)) {
+            const bits = getIntTypeBits(toT.ref.name);
+            const rm = getFloatRoundingMode();
+
+            const toSigned = builtinSignedIntegerTypeNames.includes(toT.ref.name as BuiltinSignedIntegerTypeNames);
+
+            if (toSigned)
+                return expandToNode`((_ to_sbv ${bits}) ${rm} ${e})`;
+            else
+                return expandToNode`((_ to_ubv ${bits}) ${rm} ${e})`;
+        }
+
+        // char to int
+        if (this.srv.TypeService.isPrimitiveType(fromT, 'char') && this.srv.TypeService.isPrimitiveType(toT, ...builtinIntegerTypeNames)) {
+            const bits = getIntTypeBits(toT.ref.name);
+            return expandToNode`((_ int_to_bv ${bits}) (str.to_code ${e}))`;
+        }
+
+        // int to char
+        if (this.srv.TypeService.isPrimitiveType(fromT, ...builtinIntegerTypeNames) && this.srv.TypeService.isPrimitiveType(toT, 'char')) {
+            const bits = getIntTypeBits(fromT.ref.name);
+            return expandToNode`(str.from_code ((_ bv2nat ${bits}) ${e}))`;
+        }
+
+        throw new Error(`Unsupported cast from ${typeToString(fromT)} to ${typeToString(toT)}`);
     }
 
     private elementReferenceExpr(expr: ast.ElementReferenceExpr, promise: PromiseInline | undefined): GeneratorNode {
@@ -1542,17 +1776,17 @@ class VerifiableBuilder {
 
 export class UncachedVerificationService implements VerificationService {
 
-    private readonly services: PromiseLangServices;
+    private readonly srv: PromiseLangServices;
 
     private z3Api: ReturnType<typeof Z3init>;
 
     constructor(services: PromiseLangServices) {
-        this.services = services;
+        this.srv = services;
         this.z3Api = Z3init();
     }
 
     getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
-        return new VerificationPointBuilder(this.services).getVerificationPoints(fn);
+        return new VerificationPointBuilder(this.srv).getVerificationPoints(fn);
     }
 
     public async buildVerifiable(vp: VerificationPoint, options?: BuildVerifiableOptions): Promise<Verifiable> {
@@ -1561,7 +1795,7 @@ export class UncachedVerificationService implements VerificationService {
             simplify: options?.simplify ?? false,
         };
 
-        const v = new VerifiableBuilder(this.services, vp, opts).buildVerifiable();
+        const v = new VerifiableBuilder(this.srv, vp, opts).buildVerifiable();
 
         if (opts.simplify) {
             const ctx = new (await this.z3Api).Context('promise-lang');
@@ -1661,19 +1895,20 @@ export class UncachedVerificationService implements VerificationService {
 
             let realName, ty;
             if (ast.isAssignmentStmt(node)) {
-                if (ast.isElementReferenceExpr(node.left)) {
-                    realName = node.left.element.ref?.name;
-                    ty = this.services.TypeService.getExpressionType(node.left);
-                }
+
+                const leftMost = findLeftMostVar(node);
+
+                realName = leftMost.name;
+                ty = this.srv.TypeService.getReferableDeclType(leftMost);
             } else {
                 realName = node.name;
-                ty = this.services.TypeService.getReferableDeclType(node);
+                ty = this.srv.TypeService.getReferableDeclType(node);
             }
 
             if (!realName || !ty)
                 throw new Error(`Couldn't determine real name for ${name}`);
 
-            const parsed = this.parseZ3Value(ctx, model.get(decl), verifiable.structDecls, ty);
+            const parsed = this.parseZ3Value(ctx, model, model.get(decl), verifiable.structDecls, ty);
             if (parsed === null)
                 continue;
 
@@ -1681,7 +1916,7 @@ export class UncachedVerificationService implements VerificationService {
             if (ssaIdx && ssaIdx !== '0')
                 realName = `${realName} (ssa: ${ssaIdx})`;
 
-            const formatted = JSON.stringify(parsed, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
+            const formatted = this.z3ValueToString(parsed, ty);
 
             counterExampleTrace.push({
                 explanation: `Counterexample for ${realName}, value: ${formatted}`,
@@ -1689,6 +1924,19 @@ export class UncachedVerificationService implements VerificationService {
                 node,
             });
         }
+
+        counterExampleTrace.sort((a, b) => {
+            const aLine = a.node.$cstNode?.range.start.line ?? 0;
+            const bLine = b.node.$cstNode?.range.start.line ?? 0;
+
+            if (aLine !== bLine)
+                return aLine - bLine;
+
+            const aChar = a.node.$cstNode?.range.start.character ?? 0;
+            const bChar = b.node.$cstNode?.range.start.character ?? 0;
+
+            return aChar - bChar;
+        });
 
         return {
             explanation: 'Verification failed',
@@ -1700,26 +1948,27 @@ export class UncachedVerificationService implements VerificationService {
 
     private parseZ3Value<N extends string>(
         ctx: Context<N>,
+        model: Model<N>,
         value: FuncInterp<N> | Expr<N>,
         structDecls: Map<string, ast.StructDeclaration>,
         expectedTy: Type,
     ): ParsedZ3Value {
 
         if (ctx.isFPVal(value)) {
-            if (!this.services.TypeService.isPrimitiveType(expectedTy, ...builtinFloatTypeNames))
+            if (!this.srv.TypeService.isPrimitiveType(expectedTy, ...builtinFloatTypeNames))
                 throw new Error(`Expected type for float is not float: ${expectedTy}`);
 
             return value.value();
         }
 
         if (ctx.isBitVecVal(value)) {
-            if (!this.services.TypeService.isPrimitiveType(expectedTy, ...builtinIntegerTypeNames))
+            if (!this.srv.TypeService.isPrimitiveType(expectedTy, ...builtinIntegerTypeNames))
                 throw new Error(`Expected type for integer is not integer: ${expectedTy}`);
 
             const v = value.value();
 
             // negative unsigned
-            if (this.services.TypeService.isPrimitiveType(expectedTy, ...builtinSignedIntegerTypeNames) /* && */
+            if (this.srv.TypeService.isPrimitiveType(expectedTy, ...builtinSignedIntegerTypeNames) /* && */
 
                 /* // larger than the max positive value
                 v >= (1n << BigInt(getIntTypeBits(expectedTy.ref.name) - 1)) */) {
@@ -1732,7 +1981,7 @@ export class UncachedVerificationService implements VerificationService {
         }
 
         if (ctx.isBool(value)) {
-            if (!this.services.TypeService.isPrimitiveType(expectedTy, 'bool'))
+            if (!this.srv.TypeService.isPrimitiveType(expectedTy, 'bool'))
                 throw new Error(`Expected type for bool is not bool: ${expectedTy}`);
 
             return ctx.isTrue(value);
@@ -1761,15 +2010,59 @@ export class UncachedVerificationService implements VerificationService {
                 if (!mem)
                     throw new Error(`Struct member type not found for member: ${memName}`);
 
-                const memTy = this.services.TypeService.getReferableDeclType(mem);
+                const memTy = this.srv.TypeService.getReferableDeclType(mem);
 
-                obj[memName] = this.parseZ3Value(ctx, dt.arg(i), structDecls, memTy);
+                obj[memName] = this.parseZ3Value(ctx, model, dt.arg(i), structDecls, memTy);
             }
 
             return obj;
         }
 
+        if (ctx.isArray(value)) {
+            if (!isArrayTy(expectedTy))
+                throw new Error(`Expected type for array is not array: ${expectedTy}`);
+
+            if (expectedTy.size === undefined)
+                throw new Error(`Array size is undefined: ${expectedTy}`);
+
+            const arr: ParsedZ3Value[] = [];
+
+            for (let i = 0; i < expectedTy.size; i++) {
+                const v = model.eval(value.select(ctx.Int2BV(i, getSizeTypeBits())), true);
+
+                arr.push(this.parseZ3Value(ctx, model, v, structDecls, expectedTy.elem));
+            }
+
+            return arr;
+        }
+
         throw new Error(`Unsupported Z3 type for: ${value}`);
+    }
+
+    private z3ValueToString(value: ParsedZ3Value, ty: Type): string {
+        if (typeof value === 'bigint')
+            return value.toString();
+
+        if (typeof value === 'boolean')
+            return value ? 'true' : 'false';
+
+        if (typeof value === 'number')
+            return value.toString();
+
+        if (typeof value === 'string')
+            return `"${value}"`;
+
+        if (Array.isArray(value))
+            return `[${value.map(v => this.z3ValueToString(v, (ty as ArrayType).elem)).join(', ')}]`;
+
+        if (typeof value === 'object') {
+            const entries = Object.entries(value)
+                .map(([k, v]) => `${k}: ${this.z3ValueToString(v, this.srv.TypeService.getTySpecType((ty as StructType).ref.members.find(m => m.name === k)!.ty))}`)
+                .join(', ');
+            return `${(ty as StructType).ref.name} { ${entries} }`;
+        }
+
+        throw new Error(`Unsupported Z3 value type for string conversion: ${value}`);
     }
 }
 
@@ -1816,4 +2109,35 @@ export class CachedVerificationService implements VerificationService {
         map.set(u, resn);
         return resn;
     }
+}
+
+function findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | ast.ParameterDeclaration {
+
+    if (!ast.isElementReferenceExpr(stmt.left) && !ast.isPostfixExpr(stmt.left))
+        throw new Error('Impossible lefthand side for assignment');
+
+    // TODO: handle more complex lhs
+
+    // find the leftmost referable to rename
+    let v: ast.Expression = stmt.left;
+    let leftMost: ast.VariableDeclaration | ast.ParameterDeclaration;
+    while (true) {
+        if (ast.isElementReferenceExpr(v)) {
+            const eref = v.element.ref;
+
+            if (ast.isVariableDeclaration(eref) || ast.isParameterDeclaration(eref)) {
+                leftMost = eref;
+                break;
+            } else if (ast.isStructMemberDeclaration(eref))
+                throw new Error(`Can't directly refer to struct member ${eref.$container.name}.${eref.name}`);
+            else // TODO: callable
+                throw new Error(`Callable???`);
+        } else if (ast.isPostfixExpr(v)) {
+            v = v.left;
+        } else
+            throw new Error('Impossible left hand side');
+
+    }
+
+    return leftMost;
 }
