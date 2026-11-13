@@ -39,6 +39,8 @@ export interface TypeService {
     getReferableDeclType(v: ast.ReferableDecl): Type;
     getCallableType(fn: ast.Callable): FunctionType;
 
+    canCast(from: Type, to: Type): boolean;
+
     get builtins(): {
         readonly all: {
             readonly [K in BuiltinTypeNames]: PrimitiveType<K>;
@@ -51,7 +53,7 @@ export interface TypeService {
 
         readonly floats: PrimitiveType<BuiltinFloatTypeNames>[];
 
-        readonly intigers: PrimitiveType<BuiltinIntegerTypeNames>[];
+        readonly integers: PrimitiveType<BuiltinIntegerTypeNames>[];
         readonly numerics: PrimitiveType<BuiltinNumericTypeNames>[];
 
         readonly castMatrix: {
@@ -100,10 +102,10 @@ class UncachedTypeService implements TypeService {
         const uN = [all.u8, all.u16, all.u32, all.u64, all.u128];
         const iN = [all.i8, all.i16, all.i32, all.i64, all.i128];
         const sizes = [all.usize, all.isize];
-        const intigers = [...uN, ...iN, ...sizes];
+        const integers = [...uN, ...iN, ...sizes];
 
         const floats = [all.f32, all.f64];
-        const numerics = [...intigers, ...floats];
+        const numerics = [...integers, ...floats];
 
         return {
             all,
@@ -114,14 +116,15 @@ class UncachedTypeService implements TypeService {
             floats,
             sizes,
 
-            intigers,
+            integers,
 
             numerics,
 
+            // key: from, value: to
             castMatrix: {
                 unit: [],
-                bool: intigers,
-                char: intigers,
+                bool: [],
+                char: integers,
                 u8: numerics,
                 u16: numerics,
                 u32: numerics,
@@ -134,8 +137,8 @@ class UncachedTypeService implements TypeService {
                 i128: numerics,
                 usize: numerics,
                 isize: numerics,
-                f32: [...intigers, ...floats],
-                f64: [...intigers, ...floats],
+                f32: [...integers, ...floats],
+                f64: [...integers, ...floats],
             },
         };
     }
@@ -233,14 +236,14 @@ class UncachedTypeService implements TypeService {
         return primitives.includes((t as PrimitiveType).ref.name);
     }
 
-    private canCast(a: Type, b: Type): boolean {
-        if (!(this.isPrimitiveType(a) && this.isPrimitiveType(b)))
+    public canCast(from: Type, to: Type): boolean {
+        if (!(this.isPrimitiveType(from) && this.isPrimitiveType(to)))
             return false;
 
-        if (typesCompatible(a, b))
+        if (typesCompatible(from, to))
             return true;
 
-        return a.ref.name === 'unit' ? false : typeIn(b, this.builtins.castMatrix[a.ref.name] as Type[]);
+        return from.ref.name === 'unit' ? false : typeIn(to, this.builtins.castMatrix[from.ref.name] as Type[]);
     }
 
     private getCastExpressionType(cast: ast.CastExpression): Type {
@@ -270,7 +273,7 @@ class UncachedTypeService implements TypeService {
 
             case '&':
             case '|':
-                if (typeIn(lhsty, this.builtins.intigers) && typesCompatible(lhsty, rhsty))
+                if (typeIn(lhsty, this.builtins.integers) && typesCompatible(lhsty, rhsty))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -286,7 +289,7 @@ class UncachedTypeService implements TypeService {
 
             case '<<':
             case '>>':
-                if (typeIn(lhsty, this.builtins.intigers) && typeIn(rhsty, this.builtins.intigers))
+                if (typeIn(lhsty, this.builtins.integers) && typeIn(rhsty, this.builtins.integers))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -307,7 +310,7 @@ class UncachedTypeService implements TypeService {
             case '^':
                 if (typesCompatible(lhsty, this.builtins.all.bool) && typesCompatible(rhsty, this.builtins.all.bool))
                     return this.builtins.all.bool;
-                else if (typeIn(lhsty, this.builtins.intigers) && typesCompatible(lhsty, rhsty))
+                else if (typeIn(lhsty, this.builtins.integers) && typesCompatible(lhsty, rhsty))
                     return lhsty;
                 else
                     return { _ty: 'error' };
@@ -358,14 +361,14 @@ class UncachedTypeService implements TypeService {
                     return { _ty: 'error' };
 
             case '~':
-                if (typeIn(ety, this.builtins.intigers))
+                if (typeIn(ety, this.builtins.integers))
                     return ety;
                 else
                     return { _ty: 'error' };
 
             case '+':
             case '-':
-                if (typeIn(ety, [...this.builtins.intigers, ...this.builtins.floats]))
+                if (typeIn(ety, [...this.builtins.integers, ...this.builtins.floats]))
                     return ety;
                 else
                     return { _ty: 'error' };
