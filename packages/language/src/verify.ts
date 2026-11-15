@@ -565,13 +565,12 @@ class VerifiableBuilder {
 
         const cond = this.expr(stmt.condition, undefined);
 
-        // this.ssaScopeStack.push(new Map());
-        const body = this.blockStmt(stmt.block);
-        // const usedVariables = this.ssaScopeStack.pop()!.keys();
-
         // vp in body
-        if (this.vpReached) {
-            return expandToNode`
+        if (AstUtils.streamAllContents(stmt.block).find(s => s === this.vpStmt)) {
+            const body = this.blockStmt(stmt.block);
+
+            if (this.vpReached) {
+                return expandToNode`
                 (and ; while
 
                     ; condition
@@ -579,6 +578,7 @@ class VerifiableBuilder {
 
                     ; while body
                     ${body})`;
+            }
         }
 
         const hasBreak = AstUtils.streamAllContents(stmt.block)
@@ -620,9 +620,20 @@ class VerifiableBuilder {
     }
 
     private ifStmt(stmt: ast.IfStmt): GeneratorNode | Flow | undefined {
+        const vpInBody = AstUtils.streamAllContents(stmt.block).find(s => s === this.vpStmt);
+        const vpInElse = stmt.else && AstUtils.streamAllContents(stmt.else).find(s => s === this.vpStmt);
+
+        const hasReturn = !AstUtils.streamAllContents(stmt)
+            .filter(ast.isReturnStmt) // not inside another if
+            .filter(ret => AstUtils.getContainerOfType(ret, ast.isIfStmt) === stmt)
+            .isEmpty();
+
+        const cond = this.expr(stmt.condition, undefined);
+        if (!vpInBody && !vpInElse && hasReturn) {
+            return { flowKind: 'if', cond, };
+        }
 
         let s;
-        const cond = this.expr(stmt.condition, undefined);
 
         // save ssa before branching
         const ssaBefore = new Map(this.varToLatestSsaName);
@@ -679,15 +690,6 @@ class VerifiableBuilder {
 
             if (this.vpReached)
                 return s;
-        }
-
-        const hasReturn = !AstUtils.streamAllContents(stmt)
-            .filter(ast.isReturnStmt) // not inside another if
-            .filter(ret => AstUtils.getContainerOfType(ret, ast.isIfStmt) === stmt)
-            .isEmpty();
-
-        if (hasReturn) {
-            return { flowKind: 'if', cond, };
         }
 
         // SSA: merge variables from both branches
