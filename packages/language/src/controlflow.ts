@@ -404,6 +404,8 @@ class ControlFlowGraphBuildHelper {
 
     private insertWhileStmt(stmt: ast.WhileLoopStmt, exit: number): number {
         const header = this.insertNewBlock(stmt);
+        this.loops.set(stmt, { header, exit, });
+
         const body = this.insertBlock(stmt.block, header);
 
         this.insertEdge(header, body, { e: stmt.condition, neg: false, });
@@ -411,8 +413,6 @@ class ControlFlowGraphBuildHelper {
 
         // this.insertStmtToBlock(stmt, header);
         // this.insertExpression(stmt.condition, header);
-
-        this.loops.set(stmt, { header, exit, });
 
         return header;
     }
