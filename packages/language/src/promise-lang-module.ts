@@ -84,7 +84,7 @@ export function createPromiseLangServices(context: DefaultSharedModuleContext): 
     PromiseLang: PromiseLangServices;
 } {
 
-    const shared = inject( 
+    const shared = inject(
         createDefaultSharedModule(context),
         PromiseLangGeneratedSharedModule,
         PromiseLangSharedModule,

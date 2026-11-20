@@ -21,7 +21,6 @@ type Flow = {
 
 const isFlow = (x: object): x is Flow => 'flowKind' in x && 'cond' in x;
 
-// TODO: put maps, etc into it as private fields
 export type Verifiable = {
     // declarations + ssa renamings
     varDecls: Map<string, ast.VariableDeclaration | ast.ParameterDeclaration | ast.AssignmentStmt>;
@@ -32,7 +31,6 @@ export type Verifiable = {
     smtLib: string;
 };
 
-// TODO: more?
 export type VerificationPoint = {
     fn: ast.FunctionDefinition;
 
@@ -88,7 +86,6 @@ export type VerificationResult = (
             explanation: string;
             value: ParsedZ3Value;
             node: AstNode;
-            // TODO: examples
         }[];
     })
 );
@@ -153,7 +150,6 @@ class VerificationPointBuilder {
     }
 
     private getVP4BinaryExpr(e: ast.BinaryExpr): ImmVP[] | null {
-        // TODO: overflow?
         const rtype = this.srv.TypeService.getExpressionType(e.right);
 
         if (['%', '/'].includes(e.operator) && this.srv.TypeService.isPrimitiveType(rtype, ...builtinNumericTypeNames)) {
@@ -374,8 +370,9 @@ type StructTypeDeclared = {
 };
 
 type PromiseInline = {
-    subject: GeneratorNode;
     args: Map<ast.ReferableDecl, ast.Expression>;
+    subjectExpr: ast.Expression | undefined;
+    subject: GeneratorNode;
 };
 
 type GenSatSign = 's' | 'u';
@@ -612,7 +609,7 @@ class VerifiableBuilder {
         const asserts = this.vp.promises.map(p =>
             expandToNode`
                 (not
-                    ${this.applyPromise(p, subject, st)})`
+                    ${this.applyPromise(p, subject, st, this.vp.point.node)})`
         );
 
         return expandToNode`
@@ -919,7 +916,7 @@ class VerifiableBuilder {
             const n = expandToNode`${nameN}`;
 
             const ps = t.promises
-                .map(p => this.applyPromise(p, n, t))
+                .map(p => this.applyPromise(p, n, t, undefined))
                 .map(p => expandToNode`
                     (assert
                         ${p})`);
@@ -985,7 +982,7 @@ class VerifiableBuilder {
             const n = expandToNode`${name}`;
 
             const ps = t.promises
-                .map(p => this.applyPromise(p, n, t))
+                .map(p => this.applyPromise(p, n, t, undefined))
                 .map(p => expandToNode`
                     (assert
                         ${p})`);
@@ -1034,7 +1031,7 @@ class VerifiableBuilder {
         if (t.promises && t.promises.length > 0) {
             const nv = expandToNode`${newVarName}`;
 
-            const ps = t.promises.map(p => this.applyPromise(p, nv, t));
+            const ps = t.promises.map(p => this.applyPromise(p, nv, t, undefined));
             promises = expandToNode`${joinToNode(ps, {
                 appendNewLineIfNotEmpty: true,
                 prefix: '(assert ',
@@ -1223,6 +1220,7 @@ class VerifiableBuilder {
         p: ast.PromiseAttachment | GeneratedPromiseAttachment,
         subject: GeneratorNode,
         subjectType: Type,
+        subjectExpr: ast.Expression | undefined,
     ): GeneratorNode {
         if (!ast.isPromiseAttachment(p)) {
 
@@ -1246,7 +1244,7 @@ class VerifiableBuilder {
 
         const att = p.attachment;
         if (ast.isAnonymPromiseAttachment(att)) {
-            const e = this.expr(att.expr, { subject, args: new Map(), });
+            const e = this.expr(att.expr, { subject, subjectExpr, args: new Map(), });
 
             return expandToNode`
                 ; anonym promise: ${att.$cstNode?.text}
@@ -1263,6 +1261,7 @@ class VerifiableBuilder {
             new Map();
 
         const promise = {
+            subjectExpr,
             subject,
             args,
         };
@@ -1751,6 +1750,13 @@ class VerifiableBuilder {
             throw new Error('element reference without a referable declaration');
 
         if (ast.isStructMemberDeclaration(ref)) {
+            const c = promise?.subjectExpr?.$container;
+            if (ast.isStructLiteralMember(c)) {
+                const m = c.$container.members.find(m => m.member.ref === ref);
+                if (m) // TODO: recomputing with eff fns problem?
+                    return this.expr(m.value, promise);
+            }
+
             throw new Error('struct member references are handled in postfix expressions, not here');
         }
 
@@ -1782,7 +1788,6 @@ class VerifiableBuilder {
             if (!mem)
                 throw new Error('member access suffix without a referable declaration');
 
-
             return expandToNode`
                 (${mem.name}
                     ${left})`;
@@ -1812,7 +1817,7 @@ class VerifiableBuilder {
     private promiseCheckExpr(expr: ast.PromiseCheckExpr, promise: PromiseInline | undefined): GeneratorNode {
         const v = this.expr(expr.var, promise);
         const st = this.srv.TypeService.getExpressionType(expr.var);
-        const ps = expr.promises.map(p => this.applyPromise(p, v, st));
+        const ps = expr.promises.map(p => this.applyPromise(p, v, st, expr.var));
         return this.ands(ps);
     }
 
