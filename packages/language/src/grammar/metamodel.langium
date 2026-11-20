@@ -108,6 +108,9 @@ interface ExpressionStmt extends Statement {
     discardReturn: boolean;
     expr: Expression;
 }
+interface AssertStmt extends Statement {
+    expr: Expression;
+}
 interface ContinueStmt extends Statement {
     label?: @LoopLabel;
 }
@@ -203,7 +206,8 @@ interface BinaryExpr extends Expression {
     operator: '>=' | '&&'  | '||' | // '..' | '..=' |
               '==' | '!=' | '<' | '>' | '<=' |
               '>>' | '<<' | '&' | '^' | '|' |
-              '*' | '/' | '%' | '+' | '-';
+              '*' | '/' | '%' | '+' | '-' |
+              'w*' | 's*' | 'w+' | 's+' | 'w-' | 's-';
     right: Expression;
 }
 

@@ -42,12 +42,17 @@ BreakStmt returns BreakStmt:
     'break' (label=[LoopLabel:ID])? ';'
 ;
 
+AssertStmt returns AssertStmt:
+    'assert' expr=Expression ';'
+;
+
 Statement returns Statement:
     ExpressionStmt |
     AssignmentStmt |
     WhileLoopStmt  |
     ContinueStmt   |
     ReturnStmt     |
+    AssertStmt     |
     BlockStmt      |
     BreakStmt      |
     LoopStmt       |

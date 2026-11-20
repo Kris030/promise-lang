@@ -2,7 +2,7 @@ import { BuiltinIntegerTypeNames, BuiltinNumericTypeNames, BuiltinSignedIntegerT
 import { ArrayType, ErrorType, isArrayTy, isErrorTy, isFunctionTy, isStructTy, PrimitiveType, StructType, Type, typesCompatible, typeToString } from './types.js';
 import { CheckSatResult, Context, DatatypeExpr, Expr, FuncInterp, Model, Solver, Z3_sort_kind, init as Z3init, } from 'z3-solver';
 import { GeneratorNode, expandToNode, joinToNode, toString as langiumGenerate } from 'langium/generate';
-import { getFloatRoundingMode, getIntTypeBits, getIntTypeRange, getSizeTypeBits, parseCharLit } from './utils.js';
+import { getFloatRoundingMode, getIntTypeBits, getIntTypeRange, getSizeTypeBits, isSignedIntegerTypeName, parseCharLit } from './utils.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { AstNode, AstUtils, WorkspaceCache } from 'langium';
 import { CancellationToken } from 'vscode-languageserver';
@@ -37,12 +37,14 @@ export type VerificationPoint = {
     fn: ast.FunctionDefinition;
 
     point: (
-        { t: 'binary', node: ast.BinaryExpr['left'] | ast.BinaryExpr['right'] } |
-        { t: 'assign', node: NonNullable<ast.AssignmentStmt['val']> } |
-        { t: 'return', node: NonNullable<ast.ReturnStmt['expr']> } |
-        { t: 'param', node: ast.CallExprSuffix['args'][number] } |
-        { t: 'index', node: ast.IndexExprSuffix['idx'] } |
-        { t: 'cast', node: ast.CastExpression['expr'] }
+        { t: 'binary'; node: ast.BinaryExpr['left'] | ast.BinaryExpr['right']; } |
+        { t: 'assign'; node: NonNullable<ast.AssignmentStmt['val']>; } |
+        { t: 'return'; node: NonNullable<ast.ReturnStmt['expr']>; } |
+        { t: 'param'; node: ast.CallExprSuffix['args'][number]; } |
+        { t: 'index'; node: ast.IndexExprSuffix['idx']; } |
+        { t: 'cast'; node: ast.CastExpression['expr']; } |
+        { t: 'assert'; node: ast.AssertStmt['expr']; } |
+        { t: 'binary-both', node: ast.BinaryExpr; }
     );
 
     promises: (ast.PromiseAttachment | GeneratedPromiseAttachment)[];
@@ -58,6 +60,12 @@ export type GeneratedPromiseAttachment = {
 } | {
     kind: 'cast-in-range';
     range: [number, number] | [bigint, bigint];
+} | {
+    kind: 'no-overflow';
+    type: BuiltinIntegerTypeNames;
+    e: ast.BinaryExpr;
+} | {
+    kind: 'assert';
 };
 
 export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
@@ -152,6 +160,13 @@ class VerificationPointBuilder {
             return [{
                 point: { t: 'binary', node: e.right, },
                 promises: [{ kind: 'div-by-zero', type: rtype.ref.name, }],
+            }];
+        }
+
+        if (['+', '-', '*'].includes(e.operator) && this.srv.TypeService.isPrimitiveType(rtype, ...builtinIntegerTypeNames)) {
+            return [{
+                point: { t: 'binary-both', node: e, },
+                promises: [{ kind: 'no-overflow', type: rtype.ref.name, e, }],
             }];
         }
 
@@ -297,30 +312,46 @@ class VerificationPointBuilder {
         }];
     }
 
-    private getVP4AstNode(e: AstNode, fn: ast.FunctionDefinition): ImmVP[] {
-        if (ast.isCallExprSuffix(e))
-            return this.getVP4CallExprSuffix(e);
+    private getVP4AssertStmt(a: ast.AssertStmt): ImmVP[] {
+        return [{
+            point: {
+                t: 'assert',
+                node: a.expr,
+            },
+            promises: [{
+                kind: 'assert',
+            }],
+        }];
+    }
 
-        if (ast.isIndexExprSuffix(e))
-            return this.getVP4IndexExprSuffix(e);
+    private getVP4AstNode(n: AstNode, fn: ast.FunctionDefinition): ImmVP[] {
+        if (ast.isCallExprSuffix(n))
+            return this.getVP4CallExprSuffix(n);
 
-        if (ast.isReturnStmt(e))
-            return this.getVP4ReturnStmt(e, fn);
+        if (ast.isIndexExprSuffix(n))
+            return this.getVP4IndexExprSuffix(n);
 
-        if (ast.isVariableDeclaration(e))
-            return this.getVP4VariableDeclaration(e);
+        if (ast.isReturnStmt(n))
+            return this.getVP4ReturnStmt(n, fn);
 
-        if (ast.isAssignmentStmt(e))
-            return this.getVP4AssignmentStmt(e);
+        if (ast.isVariableDeclaration(n))
+            return this.getVP4VariableDeclaration(n);
 
-        if (ast.isStructLiteralMember(e))
-            return this.getVP4StructLiteralMember(e);
+        if (ast.isAssignmentStmt(n))
+            return this.getVP4AssignmentStmt(n);
 
-        if (ast.isCastExpression(e))
-            return this.getVP4CastExpression(e);
+        if (ast.isStructLiteralMember(n))
+            return this.getVP4StructLiteralMember(n);
 
-        if (ast.isExpression(e))
-            return this.getVP4Expression(e);
+        if (ast.isCastExpression(n))
+            return this.getVP4CastExpression(n);
+
+        if (ast.isExpression(n))
+            return this.getVP4Expression(n);
+
+        if (ast.isAssertStmt(n)) {
+            return this.getVP4AssertStmt(n);
+        }
 
         return [];
     }
@@ -347,7 +378,68 @@ type PromiseInline = {
     args: Map<ast.ReferableDecl, ast.Expression>;
 };
 
-// const RETURN_VAR = expandToNode`@return@`;
+type GenSatSign = 's' | 'u';
+type GenSatOp = '+' | '-' | '*';
+type GenSatKey = `${GenSatSign}${GenSatOp}`;
+
+// TODO: smt lib 3 dependent types...?
+const _P = '@$@';
+const SAT_BUILTIN_PREFIX = '@@';
+const SATURATING_OP_IMPLS = Object.fromEntries(
+    (['+', '-', '*'] as const)
+        .flatMap(op => [[op, true], [op, false]] as const)
+        .map(([op, signed]) => {
+            const ext_bits = op === '*' ? _P : '1';
+            const ext = signed ? 'sign' : 'zero';
+            const s = signed ? 's' : 'u';
+            const bvop = ({
+                '+': 'add',
+                '-': 'sub',
+                '*': 'mul',
+            } as const)[op];
+
+            // signed:
+            //     const m = 1n << BigInt(b - 1);
+            //     return [-m, m - 1n];
+            //
+            // unsigned:
+            //     return [0n, (1n << BigInt(b)) - 1n];
+
+            const ext_bv_bits = `${_P}++${ext_bits}`
+
+            const [min, max] = signed ? [
+                `(bvneg (bvshl (_ bv1 ${ext_bv_bits}) (bvsub (_ bv${_P} ${ext_bv_bits}) (_ bv1 ${ext_bv_bits}))))`,
+                `(bvsub (bvshl (_ bv1 ${ext_bv_bits}) (bvsub (_ bv${_P} ${ext_bv_bits}) (_ bv1 ${ext_bv_bits}))) (_ bv1 ${ext_bv_bits}))`,
+            ] : [
+                `(_ bv0 ${ext_bv_bits})`,
+                `(bvsub (bvshl (_ bv1 ${ext_bv_bits}) (_ bv${_P} ${ext_bv_bits})) (_ bv1 ${ext_bv_bits}))`,
+            ];
+
+            const res = `(bv${bvop} ((_ ${ext}_extend ${ext_bits}) a) ((_ ${ext}_extend ${ext_bits}) b))`;
+
+            const fn = `
+(define-fun ${SAT_BUILTIN_PREFIX}${s}${op}${_P}
+    ((a (_ BitVec ${_P})) (b (_ BitVec ${_P}))) (_ BitVec ${_P})
+        (let (
+            (min ${min})
+            (max ${max})
+            (res ${res})
+        )
+
+        (ite
+            (bv${s}le res min)
+
+            ((_ extract ${_P}--1 0) min)
+
+            (ite
+                (bv${s}ge res max)
+                
+                ((_ extract ${_P}--1 0) max)
+                ((_ extract ${_P}--1 0) res)))))`;
+
+            return [`${s}${op}` satisfies GenSatKey, fn];
+        })
+) as { [K in GenSatKey]: string; };
 
 class VerifiableBuilder {
 
@@ -369,9 +461,10 @@ class VerifiableBuilder {
 
     private readonly vpStmt;
     private vpReached = false;
-    // private retUsed = false;
 
     // private readonly options: Required<BuildVerifiableOptions>;
+
+    private readonly genSaturatingOps: Map<keyof typeof SATURATING_OP_IMPLS, Set<BuiltinIntegerTypeNames>> = new Map();
 
     constructor(services: PromiseLangServices, vp: VerificationPoint, options: Required<BuildVerifiableOptions>) {
         this.vpStmt = AstUtils.getContainerOfType(vp.point.node, ast.isStatement);
@@ -402,6 +495,18 @@ class VerifiableBuilder {
         } else if (isFlow(body))
             throw new Error('Function body can\'t produce flow');
 
+        const sos = this.genSaturatingOps;
+        const genSat = (Object.keys(SATURATING_OP_IMPLS) as (keyof typeof SATURATING_OP_IMPLS)[])
+            .flatMap(k =>
+                [...sos.get(k) ?? []].map(s =>
+                    SATURATING_OP_IMPLS[k]
+                        .replaceAll(_P, getIntTypeBits(s).toString())
+                        .replaceAll(
+                            /(\d+)(\+\+|--)(\d+)/g,
+                            (_, a, op, b) => (op === '++' ? Number(a) + Number(b) : Number(a) - Number(b)).toString(),
+                        )
+                ));
+
         const gen = expandToNode`
             ; [PromiseLang] verifiable for ${this.vp.fn.name}
             (set-info :smt-lib-version 2.7)
@@ -411,6 +516,9 @@ class VerifiableBuilder {
             (set-info :status unknown)
 
             (set-option :produce-models true)
+
+            ; saturating op implementations
+            ${joinToNode(genSat, { appendNewLineIfNotEmpty: true, })}
 
             ; struct declarations
             ${joinToNode([...this.structDecls.values()].map(s => s.decl), { appendNewLineIfNotEmpty: true, })}
@@ -1059,7 +1167,56 @@ class VerifiableBuilder {
                         (_ Char ${max})))`;
         }
 
-        throw new Error(`Unsupported type for cast -in -range promise: ${typeToString(subjectType)} `);
+        throw new Error(`Unsupported type for cast-in-range promise: ${typeToString(subjectType)}`);
+    }
+
+    private applyNoOverflowPromise(p: GeneratedPromiseAttachment & { kind: 'no-overflow'; }, subjectType: Type): GeneratorNode {
+
+        if (this.srv.TypeService.isPrimitiveType(subjectType, ...builtinIntegerTypeNames)) {
+
+            const bits = getIntTypeBits(subjectType.ref.name);
+            const signed = isSignedIntegerTypeName(p.type);
+            let [min, max] = getIntTypeRange(p.type);
+
+            const eb = (p.e.operator as GenSatOp) === '*' ? bits : 1;
+
+            const bvMin = signed ? `(bvneg (_ bv${-min} ${bits + eb}))` : `(_ bv${min} ${bits + eb})`;
+            const bvMax = `(_ bv${max} ${bits + eb})`;
+            const s = signed ? 's' : 'u';
+
+            const ext = signed ? 'sign' : 'zero';
+            const sl = this.expr(p.e.left, undefined);
+            const sr = this.expr(p.e.right, undefined);
+
+            const subject = expandToNode`
+                (bvadd
+                    ((_ ${ext}_extend ${eb}) ${sl})
+                    ((_ ${ext}_extend ${eb}) ${sr}))`;
+
+            return expandToNode`
+                ; no overflow for integer operations
+                (and
+                    (bv${s}ge
+                        ; subject
+                        ${subject}
+
+                        ${bvMin})
+
+                    (bv${s}le
+                        ; subject
+                        ${subject}
+
+                        ${bvMax}))`;
+        }
+
+        throw new Error(`Unsupported type for no-overflow promise: ${typeToString(subjectType)}`);
+    }
+
+    private applyAssertPromie(_p: GeneratedPromiseAttachment & { kind: 'assert'; }, subject: GeneratorNode): GeneratorNode {
+        return expandToNode`
+            ; assert
+            ${subject}
+        `;
     }
 
     private applyPromise(
@@ -1072,14 +1229,14 @@ class VerifiableBuilder {
             const k = p.kind;
 
             switch (k) {
-                case 'div-by-zero':
-                    return this.applyDivByZeroPromise(subject, subjectType);
+                case 'index-in-range': return this.applyIndexInRangePromise(p, subject, subjectType);
+                case 'cast-in-range': return this.applyCastInRangePromise(p, subject, subjectType);
+                case 'div-by-zero': return this.applyDivByZeroPromise(subject, subjectType);
 
-                case 'index-in-range':
-                    return this.applyIndexInRangePromise(p, subject, subjectType);
+                // TODO: kinda inefficient, not using subject
+                case 'no-overflow': return this.applyNoOverflowPromise(p, subjectType);
 
-                case 'cast-in-range':
-                    return this.applyCastInRangePromise(p, subject, subjectType);
+                case 'assert': return this.applyAssertPromie(p, subject);
 
                 default:
                     const _exhaust: never = k;
@@ -1112,9 +1269,8 @@ class VerifiableBuilder {
 
         const e = this.expr(att.promise.ref.expr, promise);
         return expandToNode`
-                            ; named promise: ${att.$cstNode?.text}
-            ${e}
-                        `;
+            ; named promise: ${att.$cstNode?.text}
+            ${e}`;
     }
 
     private floatPrefixUnaryExpr(e: GeneratorNode, op: ast.PrefixUnaryExpr['operator']): GeneratorNode {
@@ -1201,6 +1357,12 @@ class VerifiableBuilder {
             case '^':
             case '|':
             case '||':
+            case 's+':
+            case 's-':
+            case 's*':
+            case 'w*':
+            case 'w+':
+            case 'w-':
                 throw new Error(`Unsupported binary operator for floats: ${op} `);
 
             default:
@@ -1215,9 +1377,23 @@ class VerifiableBuilder {
         const s = sg ? 's' : 'u';
 
         switch (op) {
-            case '+': return expandToNode`(bvadd ${l} ${r})`;
-            case '-': return expandToNode`(bvsub ${l} ${r})`;
-            case '*': return expandToNode`(bvmul ${l} ${r})`;
+            case 's+':
+            case 's-':
+            case 's*':
+                const o = op[1] as GenSatOp;
+                const so = `${s}${o}` as const;
+
+                const gen = this.genSaturatingOps.get(so);
+                if (gen)
+                    gen.add(t);
+                else
+                    this.genSaturatingOps.set(so, new Set([t]))
+
+                return expandToNode`(${SAT_BUILTIN_PREFIX}${so}${getIntTypeBits(t)} ${l} ${r})`;
+
+            case 'w+': case '+': return expandToNode`(bvadd ${l} ${r})`;
+            case 'w-': case '-': return expandToNode`(bvsub ${l} ${r})`;
+            case 'w*': case '*': return expandToNode`(bvmul ${l} ${r})`;
             case '/': return expandToNode`(bv${s}div ${l} ${r})`;
             case '==': return expandToNode`(= ${l} ${r})`;
             case '!=': return expandToNode`(not (= ${l} ${r}))`;
@@ -1271,6 +1447,12 @@ class VerifiableBuilder {
             case '^':
             case '>>':
             case '<<':
+            case 's+':
+            case 's-':
+            case 's*':
+            case 'w*':
+            case 'w+':
+            case 'w-':
                 throw new Error(`Unsupported binary operator for booleans: ${op}`);
 
             default:
@@ -1304,8 +1486,8 @@ class VerifiableBuilder {
 
             const bits = getIntTypeBits(t.ref.name);
 
-            let s = expandToNode`(_ bv${Math.abs(num)} ${bits})`;
-            if (num < 0)
+            let s = expandToNode`(_ bv${num < 0n ? -num : num} ${bits})`;
+            if (num < 0n)
                 s = expandToNode`(bvneg ${s})`;
 
             return s;
@@ -2143,3 +2325,5 @@ function findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | as
 
     return leftMost;
 }
+
+// TODO: verify type has valid values (Dafny witness?)

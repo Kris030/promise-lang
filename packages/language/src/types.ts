@@ -294,6 +294,12 @@ class UncachedTypeService implements TypeService {
                 else
                     return { _ty: 'error' };
 
+            case 'w+':
+            case 'w-':
+            case 'w*':
+            case 's+':
+            case 's-':
+            case 's*':
             case '+':
             case '-':
             case '*':
@@ -459,7 +465,7 @@ class UncachedTypeService implements TypeService {
                 if (!isConstIntegerValue(c))
                     return { _ty: 'error' };
 
-                size = e.repeat.toFill ? c.val : e.elements.length - 1 + c.val;
+                size = e.repeat.toFill ? Number(c.val) : e.elements.length - 1 + Number(c.val);
             } else
                 size = e.elements.length;
 
@@ -522,7 +528,7 @@ class UncachedTypeService implements TypeService {
 
             return {
                 _ty: 'array',
-                size: size.val,
+                size: Number(size.val),
                 elem,
                 promises,
             };

@@ -1,4 +1,4 @@
-import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames } from './builtins.js';
+import { BuiltinFloatTypeNames, BuiltinIntegerTypeNames, BuiltinNumericTypeNames, BuiltinSignedIntegerTypeNames } from './builtins.js';
 import { GeneratedPromiseAttachment, type VerificationPoint } from './verify.js';
 import * as ast from './generated/ast.js';
 
@@ -10,7 +10,7 @@ export const toFQN = (el: ast.StructDeclaration | ast.FunctionDefinition): `${st
 
 export const parseIntLit = (il: ast.IntLiteral): {
     intType: BuiltinIntegerTypeNames;
-    num: number;
+    num: bigint;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as an int literal
     const [_, neg, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)!;
@@ -18,7 +18,7 @@ export const parseIntLit = (il: ast.IntLiteral): {
     if (!num)
         throw Error('int lit unmatched??');
 
-    const n = Number(num);
+    const n = BigInt(num);
 
     return {
         intType: (type as BuiltinIntegerTypeNames | undefined) ?? 'i32',
@@ -111,27 +111,12 @@ export const getIntTypeBits = (t: BuiltinIntegerTypeNames): 8 | 16 | 32 | 64 | 1
 };
 
 export const getIntTypeRange = (t: BuiltinIntegerTypeNames): [bigint, bigint] => {
-    switch (t) {
-        case 'u8':
-        case 'u16':
-        case 'u32':
-        case 'u64':
-        case 'u128':
-        case 'usize':
-            return [0n, (1n << BigInt(getIntTypeBits(t))) - 1n];
-
-        case 'i8':
-        case 'i16':
-        case 'i32':
-        case 'i64':
-        case 'i128':
-        case 'isize':
-            const m = 1n << BigInt(getIntTypeBits(t) - 1);
-            return [-m, m - 1n];
-
-        default:
-            const _exhaust: never = t;
-            return _exhaust;
+    const b = getIntTypeBits(t);
+    if (isSignedIntegerTypeName(t)) {
+        const m = 1n << BigInt(b - 1);
+        return [-m, m - 1n];
+    } else {
+        return [0n, (1n << BigInt(b)) - 1n];
     }
 };
 
@@ -180,6 +165,12 @@ export function promiseToString(p: ast.PromiseAttachment | GeneratedPromiseAttac
         // TODO: better?
         case 'cast-in-range': return `{ ${p.range[0]} <= $ && $ <= ${p.range[1]} }`;
 
+        case 'no-overflow':
+            const [min, max] = getIntTypeRange(p.type);
+            return `{ ${min} <= $ && $ <= ${max} }`;
+
+        case 'assert': return `{ $ }`;
+
         default:
             const _exhaust: never = k;
             return _exhaust;
@@ -187,3 +178,41 @@ export function promiseToString(p: ast.PromiseAttachment | GeneratedPromiseAttac
 };
 
 export const zero = <T extends BuiltinNumericTypeNames>(numT: T): `0${T}` => `0${numT}`;
+
+export const isSignedIntegerTypeName = (n: BuiltinIntegerTypeNames): n is BuiltinSignedIntegerTypeNames => {
+    switch (n) {
+        case 'u8':
+        case 'u16':
+        case 'u32':
+        case 'u64':
+        case 'u128':
+        case 'usize':
+            return false;
+
+        case 'i8':
+        case 'i16':
+        case 'i32':
+        case 'i64':
+        case 'i128':
+        case 'isize':
+            return true;
+
+        default:
+            const _exhaust: never = n;
+            return _exhaust;
+    }
+};
+
+export const clamp = <T extends number | bigint>(v: T, min: T, max: T) => {
+    if (v <= min)
+        return min;
+
+    if (v >= max)
+        return max;
+
+    return v;
+};
+
+export const multSat = (t: BuiltinIntegerTypeNames, a: bigint, b: bigint) => clamp(a * b, ...getIntTypeRange(t));
+export const addSat = (t: BuiltinIntegerTypeNames, a: bigint, b: bigint) => clamp(a + b, ...getIntTypeRange(t));
+export const subSat = (t: BuiltinIntegerTypeNames, a: bigint, b: bigint) => clamp(a - b, ...getIntTypeRange(t));

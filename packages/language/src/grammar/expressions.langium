@@ -46,8 +46,8 @@ CallExprSuffix returns CallExprSuffix:
 
 // TODO: non-overflowing operators: +?, -?, *?
 infix BinaryExpr on PostfixExpr returns BinaryExpr:
-    '*' | '/' | '%'
-    > '+' | '-'
+    '*' | 'w*' | 's*' | '/' | '%'
+    > '+' | 'w+' | 's+' | '-' | 'w-' | 's-'
     > '>>' | '<<'
     > '&'
     > '^'

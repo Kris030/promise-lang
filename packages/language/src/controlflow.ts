@@ -284,12 +284,6 @@ class ControlFlowGraphBuildHelper {
         if (ast.isBlockStmt(stmt))
             return this.insertBlock(stmt, block);
 
-        if (ast.isExpressionStmt(stmt)) {
-            this.insertStmtToBlock(stmt, block);
-            return block;
-            // return this.insertExpression(stmt.expr, block);
-        }
-
         if (ast.isAssignmentStmt(stmt))
             return this.insertAssignmentStmt(stmt, block);
 
@@ -298,7 +292,8 @@ class ControlFlowGraphBuildHelper {
 
         if (ast.isExpressionStmt(stmt) ||
             ast.isAssignmentStmt(stmt) ||
-            ast.isVariableDeclaration(stmt)) {
+            ast.isVariableDeclaration(stmt) ||
+            ast.isAssertStmt(stmt)) {
             this.insertStmtToBlock(stmt, block);
             return block;
         }

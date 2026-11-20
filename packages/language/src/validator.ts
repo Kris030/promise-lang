@@ -71,6 +71,9 @@ export function registerValidationChecks(services: PromiseLangServices) {
         IndexExprSuffix: [
             validator.validateIndexExprArgType,
         ],
+        AssertStmt: [
+            validator.validateAssertStmtBool,
+        ]
     };
 
     registry.register(fastChecks, validator);
@@ -560,6 +563,12 @@ export class PromiseLangValidator {
 
         if (ast.isCallable(e.element.ref)) {
             accept('error', 'Can\'t assign to a function', { node: stmt, });
+        }
+    }
+
+    validateAssertStmtBool(stmt: ast.AssertStmt, accept: ValidationAcceptor) {
+        if (!this.services.TypeService.isPrimitiveType(this.services.TypeService.getExpressionType(stmt.expr), 'bool')) {
+            accept('error', 'assert statement expression is non-boolean', { node: stmt.expr, });
         }
     }
 }

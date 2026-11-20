@@ -1,5 +1,5 @@
 import { BuiltinFloatTypeNames, builtinIntegerTypeNames, builtinSignedIntegerTypeNames, builtinSizeTypeNames, builtinUnsignedIntegerTypeNames } from './builtins.js';
-import { parseCharLit, parseFloatLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT } from './utils.js';
+import { addSat, multSat, parseCharLit, parseFloatLit, parseIntLit, ParseIntT, parseStrLit, StripStringPrefixT, subSat } from './utils.js';
 import { PromiseLangServices } from './promise-lang-module.js';
 import { isArrayTy, isStructTy } from './types.js';
 import * as ast from './generated/ast.js';
@@ -42,7 +42,7 @@ export type ConstFloatValue = {
 };
 export type ConstIntegerValue = {
     _vty: 'integer';
-    val: number;
+    val: bigint;
 };
 
 export const isConstStructValue = (v: ConstValue | undefined | null): v is ConstStructValue => v?._vty === 'struct';
@@ -68,7 +68,7 @@ const booleanC = (val: boolean): ConstBooleanValue => ({
     _vty: 'boolean', val,
 });
 
-const integerC = (val: number): ConstIntegerValue => ({
+const integerC = (val: bigint): ConstIntegerValue => ({
     _vty: 'integer', val,
 });
 
@@ -169,7 +169,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 if (!isConstIntegerValue(c))
                     return null;
 
-                const rep = e.repeat.toFill ? a.length - c.val : c.val - 1;
+                const rep = e.repeat.toFill ? a.length - Number(c.val) : Number(c.val) - 1;
 
                 a.length += rep;
                 a.fill(a[a.length - rep - 1]!, a.length - rep, a.length);
@@ -196,12 +196,12 @@ export class UncachedConstEvaluator implements ConstEvaluator {
 
             const memTy = this.services.TypeService.getTySpecType(e.memberRef.ref.ty);
             if (isArrayTy(memTy) && memTy.size !== undefined)
-                return { _vty: 'integer', val: memTy.size, };
+                return { _vty: 'integer', val: BigInt(memTy.size), };
             else
                 return null;
         } else {
             if (isArrayTy(t) && t.size !== undefined)
-                return { _vty: 'integer', val: t.size, };
+                return { _vty: 'integer', val: BigInt(t.size), };
             else
                 return null;
         }
@@ -243,7 +243,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
 
                     const bits = Number(toT.ref.name.substring(1)) as Bits;
                     if (bits < 32) {
-                        return integerC(exp.val & ((1 << bits) - 1));
+                        return integerC(exp.val & ((1n << BigInt(bits)) - 1n));
                     } else
                         throw new Error('TODO: 31+ bits');
                 }
@@ -255,10 +255,9 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 }
 
                 if (this.services.TypeService.isPrimitiveType(toT, 'char')) {
-                    const a = integerC(exp.val & 0xffffffff);
 
                     const buf = new Uint32Array<ArrayBuffer>(new ArrayBuffer(4));
-                    buf.set([a.val]);
+                    buf.set([Number(exp.val & 0xffffffffn)]);
 
                     return charC(buf);
                 }
@@ -266,7 +265,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 return null;
             } else if (isConstBooleanValue(exp)) {
                 if (this.services.TypeService.isPrimitiveType(toT, ...builtinIntegerTypeNames)) {
-                    return integerC(exp.val ? 1 : 0);
+                    return integerC(exp.val ? 1n : 0n);
                 }
 
                 return null;
@@ -302,7 +301,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                 if (idx.val < 0 || idx.val >= exp.size)
                     throw new Error('index out of range');
 
-                return exp.members[idx.val] ?? null;
+                return exp.members[Number(idx.val)] ?? null;
             }
 
             const exhaust: never = e.suffix;
@@ -311,17 +310,38 @@ export class UncachedConstEvaluator implements ConstEvaluator {
             const l = this.evaluateConstExpr(e.left);
             const r = this.evaluateConstExpr(e.right);
 
-            if (!l || !r || l._vty !== r._vty)
+            const lt = this.services.TypeService.getExpressionType(e.left);
+
+            if (!l || !r || l._vty !== r._vty || !this.services.TypeService.isPrimitiveType(lt))
                 return null;
 
             switch (e.operator) {
                 case '==': return booleanC(!checkNeq(l, r));
                 case '!=': return booleanC(checkNeq(l, r));
 
-                case '%': return isConstIntegerValue(l) ? integerC(l.val % (r as ConstIntegerValue).val) : null;
+
+                case 'w*':
                 case '*': return isConstIntegerValue(l) ? integerC(l.val * (r as ConstIntegerValue).val) : null;
+                case 's*':
+                    if (!this.services.TypeService.isPrimitiveType(lt, ...builtinIntegerTypeNames))
+                        return null;
+                    return isConstIntegerValue(l) ? integerC(multSat(lt.ref.name, l.val, (r as ConstIntegerValue).val)) : null;
+
+                case 'w+':
                 case '+': return isConstIntegerValue(l) ? integerC(l.val + (r as ConstIntegerValue).val) : null;
+                case 's+':
+                    if (!this.services.TypeService.isPrimitiveType(lt, ...builtinIntegerTypeNames))
+                        return null;
+                    return isConstIntegerValue(l) ? integerC(addSat(lt.ref.name, l.val, (r as ConstIntegerValue).val)) : null;
+
+                case 'w-':
                 case '-': return isConstIntegerValue(l) ? integerC(l.val - (r as ConstIntegerValue).val) : null;
+                case 's-':
+                    if (!this.services.TypeService.isPrimitiveType(lt, ...builtinIntegerTypeNames))
+                        return null;
+                    return isConstIntegerValue(l) ? integerC(subSat(lt.ref.name, l.val, (r as ConstIntegerValue).val)) : null;
+
+                case '%': return isConstIntegerValue(l) ? integerC(l.val % (r as ConstIntegerValue).val) : null;
                 case '/': return isConstIntegerValue(l) ? integerC(l.val / (r as ConstIntegerValue).val) : null;
                 case '&': return isConstIntegerValue(l) ? integerC(l.val & (r as ConstIntegerValue).val) : null;
                 case '|': return isConstIntegerValue(l) ? integerC(l.val | (r as ConstIntegerValue).val) : null;
