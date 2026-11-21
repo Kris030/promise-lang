@@ -380,63 +380,46 @@ type GenSatOp = '+' | '-' | '*';
 type GenSatKey = `${GenSatSign}${GenSatOp}`;
 
 // TODO: smt lib 3 dependent types...?
-const _P = '@$@';
 const SAT_BUILTIN_PREFIX = '@@';
-const SATURATING_OP_IMPLS = Object.fromEntries(
-    (['+', '-', '*'] as const)
-        .flatMap(op => [[op, true], [op, false]] as const)
-        .map(([op, signed]) => {
-            const ext_bits = op === '*' ? _P : '1';
-            const ext = signed ? 'sign' : 'zero';
-            const s = signed ? 's' : 'u';
-            const bvop = ({
-                '+': 'add',
-                '-': 'sub',
-                '*': 'mul',
-            } as const)[op];
+const getSaturatingOpImpl = (oop: GenSatKey, t: BuiltinIntegerTypeNames) => {
+    const s = oop[0] as GenSatSign;
+    const op = oop[1] as GenSatOp;
 
-            // signed:
-            //     const m = 1n << BigInt(b - 1);
-            //     return [-m, m - 1n];
-            //
-            // unsigned:
-            //     return [0n, (1n << BigInt(b)) - 1n];
+    const bits = getIntTypeBits(t);
 
-            const ext_bv_bits = `${_P}++${ext_bits}`
+    const signed = s === 's';
+    const ext_bits = op === '*' ? bits : 1;
+    const ext = signed ? 'sign' : 'zero';
+    const bvop = ({
+        '+': 'add',
+        '-': 'sub',
+        '*': 'mul',
+    } as const)[op];
 
-            const [min, max] = signed ? [
-                `(bvneg (bvshl (_ bv1 ${ext_bv_bits}) (bvsub (_ bv${_P} ${ext_bv_bits}) (_ bv1 ${ext_bv_bits}))))`,
-                `(bvsub (bvshl (_ bv1 ${ext_bv_bits}) (bvsub (_ bv${_P} ${ext_bv_bits}) (_ bv1 ${ext_bv_bits}))) (_ bv1 ${ext_bv_bits}))`,
-            ] : [
-                `(_ bv0 ${ext_bv_bits})`,
-                `(bvsub (bvshl (_ bv1 ${ext_bv_bits}) (_ bv${_P} ${ext_bv_bits})) (_ bv1 ${ext_bv_bits}))`,
-            ];
+    const [min, max] = getIntTypeRange(t);
 
-            const res = `(bv${bvop} ((_ ${ext}_extend ${ext_bits}) a) ((_ ${ext}_extend ${ext_bits}) b))`;
+    const res = expandToNode`(bv${bvop} ((_ ${ext}_extend ${ext_bits}) a) ((_ ${ext}_extend ${ext_bits}) b))`;
 
-            const fn = `
-(define-fun ${SAT_BUILTIN_PREFIX}${s}${op}${_P}
-    ((a (_ BitVec ${_P})) (b (_ BitVec ${_P}))) (_ BitVec ${_P})
-        (let (
-            (min ${min})
-            (max ${max})
-            (res ${res})
-        )
+    return expandToNode`
+            (define-fun ${SAT_BUILTIN_PREFIX}${s}${op}${bits}
+                ((a (_ BitVec ${bits})) (b (_ BitVec ${bits}))) (_ BitVec ${bits})
+                    (let (
+                        (min (_ bv${min} ${bits + 1}))
+                        (max (_ bv${max} ${bits + 1}))
+                        (res ${res})
+                    )
 
-        (ite
-            (bv${s}le res min)
+                    (ite
+                        (bv${s}le res min)
 
-            ((_ extract ${_P}--1 0) min)
+                        ((_ extract ${bits - 1} 0) min)
 
-            (ite
-                (bv${s}ge res max)
-                
-                ((_ extract ${_P}--1 0) max)
-                ((_ extract ${_P}--1 0) res)))))`;
+                        (ite
+                            (bv${s}ge res max)
 
-            return [`${s}${op}` satisfies GenSatKey, fn];
-        })
-) as { [K in GenSatKey]: string; };
+                            ((_ extract ${bits - 1} 0) max)
+                            ((_ extract ${bits - 1} 0) res)))))`;
+};
 
 class VerifiableBuilder {
 
@@ -461,7 +444,7 @@ class VerifiableBuilder {
 
     // private readonly options: Required<BuildVerifiableOptions>;
 
-    private readonly genSaturatingOps: Map<keyof typeof SATURATING_OP_IMPLS, Set<BuiltinIntegerTypeNames>> = new Map();
+    private readonly genSaturatingOps: Map<GenSatKey, Set<BuiltinIntegerTypeNames>> = new Map();
 
     constructor(services: PromiseLangServices, vp: VerificationPoint, options: Required<BuildVerifiableOptions>) {
         this.vpStmt = AstUtils.getContainerOfType(vp.point.node, ast.isStatement);
@@ -492,17 +475,10 @@ class VerifiableBuilder {
         } else if (isFlow(body))
             throw new Error('Function body can\'t produce flow');
 
-        const sos = this.genSaturatingOps;
-        const genSat = (Object.keys(SATURATING_OP_IMPLS) as (keyof typeof SATURATING_OP_IMPLS)[])
-            .flatMap(k =>
-                [...sos.get(k) ?? []].map(s =>
-                    SATURATING_OP_IMPLS[k]
-                        .replaceAll(_P, getIntTypeBits(s).toString())
-                        .replaceAll(
-                            /(\d+)(\+\+|--)(\d+)/g,
-                            (_, a, op, b) => (op === '++' ? Number(a) + Number(b) : Number(a) - Number(b)).toString(),
-                        )
-                ));
+        const genSat = [...this.genSaturatingOps.entries()]
+            .flatMap(([op, bits]) =>
+                [...bits]
+                    .flatMap(b => getSaturatingOpImpl(op, b)));
 
         const gen = expandToNode`
             ; [PromiseLang] verifiable for ${this.vp.fn.name}
@@ -546,26 +522,6 @@ class VerifiableBuilder {
             fn,
         };
     }
-
-    // private retDecls() {
-    //     const retType = this.srv.TypeService.getCallableType(this.vp.fn).ret;
-    //     if (isErrorTy(retType))
-    //         throw new Error('Function returns an error type');
-
-    //     const retPromises = (retType.promises ?? [])
-    //         .map(p => this.applyPromise(p, RETURN_VAR, retType))
-    //         .map(p => expandToNode`
-    //                     (assert
-    //                         ${p})`);
-
-    //     return expandToNode`
-
-    //             ; return variable declaration
-    //             (declare-const ${RETURN_VAR} ${this.typeToSmtTy(retType)})
-    //             ${joinToNode(retPromises, { appendNewLineIfNotEmpty: true, })}
-
-    //         `;
-    // }
 
     private ands(nodes: GeneratorNode[], op: 'and' | 'or' = 'and', headerComment?: string): GeneratorNode {
         if (nodes.length === 0)
@@ -649,7 +605,8 @@ class VerifiableBuilder {
         }
 
         if (ast.isExpressionStmt(stmt) || ast.isReturnStmt(stmt) ||
-            ast.isBreakStmt(stmt) || ast.isContinueStmt(stmt)) {
+            ast.isBreakStmt(stmt) || ast.isContinueStmt(stmt) ||
+            ast.isAssertStmt(stmt)) {
             return undefined;
         }
 
@@ -1182,13 +1139,14 @@ class VerifiableBuilder {
             const s = signed ? 's' : 'u';
 
             const ext = signed ? 'sign' : 'zero';
-            const sl = this.expr(p.e.left, undefined);
-            const sr = this.expr(p.e.right, undefined);
 
-            const subject = expandToNode`
-                (bvadd
-                    ((_ ${ext}_extend ${eb}) ${sl})
-                    ((_ ${ext}_extend ${eb}) ${sr}))`;
+            const l = this.expr(p.e.left, undefined);
+            const r = this.expr(p.e.right, undefined);
+
+            const sl = expandToNode`((_ ${ext}_extend ${eb}) ${l})`;
+            const sr = expandToNode`((_ ${ext}_extend ${eb}) ${r})`;
+
+            const subject = this.intBinaryExpr(sl, sr, p.type, p.e.operator);
 
             return expandToNode`
                 ; no overflow for integer operations
@@ -1372,7 +1330,7 @@ class VerifiableBuilder {
 
     private intBinaryExpr(l: GeneratorNode, r: GeneratorNode, t: BuiltinIntegerTypeNames, op: ast.BinaryExpr['operator']): GeneratorNode {
         // aggressive type conversion is fine because they are strings
-        const sg = (builtinSignedIntegerTypeNames as unknown as string[]).includes(t);
+        const sg = isSignedIntegerTypeName(t);
         const s = sg ? 's' : 'u';
 
         switch (op) {
@@ -2332,3 +2290,5 @@ function findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | as
 }
 
 // TODO: verify type has valid values (Dafny witness?)
+// TODO: unreachability
+// TODO: in the counterexample trace filter to only relevant variables
