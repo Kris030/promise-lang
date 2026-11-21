@@ -5,7 +5,11 @@ import { builtinSource } from '../../../../language/src/builtins.js';
 import { createPromiseLangServices } from 'promise-lang-language';
 import * as ast from '../../../../language/out/generated/ast.js';
 import { NodeFileSystem } from 'langium/node';
+import { file as tmpFile } from 'tmp-promise';
 import { AstUtils, CstUtils } from 'langium';
+import { close, write } from 'node:fs';
+import { basename } from 'node:path';
+import { } from 'node:fs/promises';
 import * as vscode from 'vscode';
 
 type VPos = {
@@ -119,6 +123,18 @@ export default async function buildVerifiableCommand(vpProvided?: VpProvided) {
         return;
     }
 
-    const doc = await vscode.workspace.openTextDocument({ content: v.smtLib, language: 'smt' });
-    /* const editor = */ await vscode.window.showTextDocument(doc, { preview: false, viewColumn: vscode.ViewColumn.Beside });
+    const d = new Date().toLocaleString('sv-SE', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    });
+    const tmpF = await tmpFile({
+        template: `pl-verifiable-${basename(AstUtils.getDocument(vp.point.node).uri.fsPath)}-${vp.fn.name}-${d}-XXXXXX.smt2`,
+        keep: true,
+    });
+
+    write(tmpF.fd, v.smtLib, () => close(tmpF.fd));
+
+    // const doc = await vscode.workspace.openTextDocument({ content: v.smtLib, language: 'smt' });
+    /* const editor = */ await vscode.window.showTextDocument(vscode.Uri.file(tmpF.path), { preview: false, viewColumn: vscode.ViewColumn.Beside });
 }

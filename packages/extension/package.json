@@ -34,8 +34,14 @@
         "languages": [
             {
                 "id": "promise-lang",
-                "aliases": [ "Promise Lang", "promise-lang" ],
-                "extensions": [ ".pl", ".promiselang" ],
+                "aliases": [
+                    "Promise Lang",
+                    "promise-lang"
+                ],
+                "extensions": [
+                    ".pl",
+                    ".promiselang"
+                ],
                 "configuration": "./language-configuration.json"
             }
         ],
@@ -87,8 +93,8 @@
         "vscode-languageserver": "^10.1.2"
     },
     "devDependencies": {
-        "@types/vscode": "^1.145.0",
         "@types/node": "^26.6.6",
+        "@types/vscode": "^1.145.0",
         "concurrently": "^10.0.7",
         "esbuild": "^0.28.2"
     },
