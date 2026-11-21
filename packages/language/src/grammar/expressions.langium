@@ -3,7 +3,7 @@ import "./promise-lang"
 terminal BooleanLiteralTerm returns boolean: /(true|false)/;
 
 terminal FloatLiteralTerm: /(-)?(\d*)\.(\d+)(f32|f64)?|(-)?(\d+)(f32|f64)/;
-terminal IntLiteralTerm: /(-)?(\d+)(usize|isize|u8|u16|u32|u64|u128|i8|i16|i32|i64|i128)?/;
+terminal IntLiteralTerm: /(-)?(0x[0-9a-fA-F]+|\d+)(usize|isize|u8|u16|u32|u64|u128|i8|i16|i32|i64|i128)?/;
 
 terminal CharLiteralTerm: /'(\\[nrt0\\]|[^\n\r\\])'/;
 
