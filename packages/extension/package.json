@@ -90,12 +90,14 @@
     "dependencies": {
         "promise-lang-language": "0.0.1",
         "vscode-languageclient": "^10.1.2",
-        "vscode-languageserver": "^10.1.2"
+        "vscode-languageserver": "^10.1.2",
+        "tmp-promise": "^3.0.3"
     },
     "devDependencies": {
         "@types/node": "^26.6.6",
         "@types/vscode": "^1.145.0",
         "concurrently": "^10.0.7",
+        "@types/tmp": "^0.2.6",
         "esbuild": "^0.28.2"
     },
     "vsce": {
