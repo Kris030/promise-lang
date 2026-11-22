@@ -17,6 +17,7 @@ const generate = langiumGenerate;
 type Flow = {
     flowKind: 'if' | 'while';
     cond: GeneratorNode;
+    body?: GeneratorNode | Flow;
 };
 
 const isFlow = (x: object): x is Flow => 'flowKind' in x && 'cond' in x;
@@ -40,7 +41,7 @@ export type VerificationPoint = {
         { t: 'return'; node: NonNullable<ast.ReturnStmt['expr']>; } |
         { t: 'param'; node: ast.CallExprSuffix['args'][number]; } |
         { t: 'index'; node: ast.IndexExprSuffix['idx']; } |
-        { t: 'cast'; node: ast.CastExpression['expr']; } |
+        { t: 'cast'; node: ast.CastExpr['expr']; } |
         { t: 'assert'; node: ast.AssertStmt['expr']; } |
         { t: 'binary-both', node: ast.BinaryExpr; }
     );
@@ -248,7 +249,7 @@ class VerificationPointBuilder {
         return [];
     }
 
-    private getVP4CastExpression(e: ast.CastExpression): ImmVP[] {
+    private getVP4CastExpr(e: ast.CastExpr): ImmVP[] {
         const fromT = this.srv.TypeService.getExpressionType(e.expr);
         const toT = this.srv.TypeService.getTySpecType(e.to);
 
@@ -339,8 +340,8 @@ class VerificationPointBuilder {
         if (ast.isStructLiteralMember(n))
             return this.getVP4StructLiteralMember(n);
 
-        if (ast.isCastExpression(n))
-            return this.getVP4CastExpression(n);
+        if (ast.isCastExpr(n))
+            return this.getVP4CastExpr(n);
 
         if (ast.isExpression(n))
             return this.getVP4Expression(n);
@@ -396,7 +397,9 @@ const getSaturatingOpImpl = (oop: GenSatKey, t: BuiltinIntegerTypeNames) => {
         '*': 'mul',
     } as const)[op];
 
-    const [min, max] = getIntTypeRange(t);
+    const [minN, maxN] = getIntTypeRange(t);
+    const min = minN < 0n ? `(bvneg (_ bv${-minN} ${bits + 1}))` : `(_ bv${minN} ${bits + 1})`;
+    const max = `(_ bv${maxN} ${bits + 1})`;
 
     const res = expandToNode`(bv${bvop} ((_ ${ext}_extend ${ext_bits}) a) ((_ ${ext}_extend ${ext_bits}) b))`;
 
@@ -404,8 +407,8 @@ const getSaturatingOpImpl = (oop: GenSatKey, t: BuiltinIntegerTypeNames) => {
             (define-fun ${SAT_BUILTIN_PREFIX}${s}${op}${bits}
                 ((a (_ BitVec ${bits})) (b (_ BitVec ${bits}))) (_ BitVec ${bits})
                     (let (
-                        (min (_ bv${min} ${bits + 1}))
-                        (max (_ bv${max} ${bits + 1}))
+                        (min ${min})
+                        (max ${max})
                         (res ${res})
                     )
 
@@ -682,17 +685,30 @@ class VerifiableBuilder {
     }
 
     private ifStmt(stmt: ast.IfStmt): GeneratorNode | Flow | undefined {
-        const vpInBody = AstUtils.streamAllContents(stmt.block).find(s => s === this.vpStmt);
-        const vpInElse = stmt.else && AstUtils.streamAllContents(stmt.else).find(s => s === this.vpStmt);
+        const vpInBody = AstUtils.streamAllContents(stmt.block).find(s => s === this.vpStmt) !== undefined;
+        const vpInElse = stmt.else !== undefined && AstUtils.streamAllContents(stmt.else).find(s => s === this.vpStmt) !== undefined;
 
-        const hasReturn = !AstUtils.streamAllContents(stmt)
-            .filter(ast.isReturnStmt) // not inside another if
-            .filter(ret => AstUtils.getContainerOfType(ret, ast.isIfStmt) === stmt)
-            .isEmpty();
+        // in body
+        const [hasReturnInTruePath, hasReturnInFalsePath] = [stmt.block, stmt.else].map(b => b ?
+            AstUtils.streamAllContents(b)
+                .filter(ast.isReturnStmt)
+                .find(ret => { // not inside other more control flow
+                    const c = AstUtils.getContainerOfType(ret, c => ast.isIfStmt(c) || ast.isWhileLoopStmt(c) || ast.isLoopStmt(c));
+                    return ast.isIfStmt(c) && c === stmt;
+                }) !== undefined : false);
+
+        // both branches return, we the statement has no effect the the rest of the program
+        if (hasReturnInTruePath && hasReturnInFalsePath && !(vpInBody || vpInElse))
+            return undefined;
 
         const cond = this.expr(stmt.condition, undefined);
-        if (!vpInBody && !vpInElse && hasReturn) {
-            return { flowKind: 'if', cond, };
+        if (!vpInBody && !vpInElse && (hasReturnInTruePath || hasReturnInFalsePath)) {
+            const c = hasReturnInTruePath ? cond : expandToNode`(not ${cond})`;
+
+            const blockRan = hasReturnInTruePath ? stmt.else : stmt.block;
+            const body = blockRan !== undefined ? this.stmt(blockRan) : undefined;
+
+            return { flowKind: 'if', cond: c, body, };
         }
 
         let s;
@@ -844,19 +860,38 @@ class VerifiableBuilder {
 
                 if (a.length !== 0)
                     s = this.ands(a);
+
                 break;
             }
 
             const suffix = (ss as GeneratorNode[]).splice(flowIdx + 1);
 
             // remove the flow
-            const flow = ss.pop() as Flow;
+            let flow = ss.pop() as Flow;
 
-            const flowNeg = expandToNode`
-                (not ; negated condition
+            const flowHeads: GeneratorNode[] = [];
+            while (true) {
+                const cond = expandToNode`
+                    (not ; negated condition
                     ${flow.cond})`;
 
-            s = this.ands([flowNeg, ...suffix], undefined, `${flow.flowKind} flow`);
+                flowHeads.push(cond);
+
+                if (flow.body) {
+                    if (isFlow(flow.body)) {
+                        flow = flow.body;
+                    } else {
+                        flowHeads.push(expandToNode`
+                                        ; body of flow that definitely ran
+                                        ${flow.body}`);
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            s = this.ands([...flowHeads, ...suffix, ...s ? [s] : []], undefined, `${flow.flowKind} flow`);
         } while (ss.length > 0);
 
         return s;
@@ -1134,7 +1169,7 @@ class VerifiableBuilder {
 
             const eb = (p.e.operator as GenSatOp) === '*' ? bits : 1;
 
-            const bvMin = signed ? `(bvneg (_ bv${-min} ${bits + eb}))` : `(_ bv${min} ${bits + eb})`;
+            const bvMin = min < 0n ? `(bvneg (_ bv${-min} ${bits + eb}))` : `(_ bv${min} ${bits + eb})`;
             const bvMax = `(_ bv${max} ${bits + eb})`;
             const s = signed ? 's' : 'u';
 
@@ -1543,14 +1578,6 @@ class VerifiableBuilder {
         throw new Error(`Unsupported literal type: ${expr.$type}`);
     }
 
-    public arraySizeExprToSmtLib(expr: ast.ArraySizeExpression): GeneratorNode {
-        const num = this.srv.ConstEvaluator.evaluateArraySizeExpression(expr)?.val;
-        if (num === undefined)
-            throw new Error('Failed to evaluate array size expression');
-
-        return expandToNode`(_ bv${num} ${getSizeTypeBits()})`;
-    }
-
     public expr(expr: ast.Expression, promise: PromiseInline | undefined): GeneratorNode {
 
         if (ast.isPrefixUnaryExpr(expr)) {
@@ -1559,10 +1586,6 @@ class VerifiableBuilder {
 
         if (ast.isBinaryExpr(expr)) {
             return this.binaryExprToSmtLib(expr, promise);
-        }
-
-        if (ast.isArraySizeExpression(expr)) {
-            return this.arraySizeExprToSmtLib(expr);
         }
 
         if (ast.isLiteral(expr)) {
@@ -1588,14 +1611,56 @@ class VerifiableBuilder {
             return this.promiseCheckExpr(expr, promise);
         }
 
-        if (ast.isCastExpression(expr)) {
+        if (ast.isCastExpr(expr)) {
             return this.castExpr(expr, promise);
+        }
+
+        if (ast.isArraySizeExpr(expr)) {
+            return this.arraySizeExpr(expr, promise);
+        }
+
+        if (ast.isCreateArrayExpr(expr)) {
+            return this.createArrayExpr(expr, promise);
         }
 
         throw new Error(`Unsupported expression type: ${expr.$type}`);
     }
 
-    private castExpr(expr: ast.CastExpression, promise: PromiseInline | undefined): GeneratorNode {
+    private arraySizeExpr(expr: ast.ArraySizeExpr, _promise: PromiseInline | undefined): GeneratorNode {
+        const s = this.srv.ConstEvaluator.evaluateArraySizeExpr(expr);
+        if (s) {
+            return expandToNode`(_ bv${s.val} ${getSizeTypeBits()})`;
+        }
+
+        if (!ast.isExpression(expr.subject))
+            throw new Error('Couldn\'t get array_size of non expression');
+
+        // TODO: can we do something better?
+        // could be anything...
+        const tvar = this.createTempVar('array_size', this.srv.TypeService.builtins.all.usize, expr);
+
+        return expandToNode`${tvar}`;
+    }
+
+    private createArrayExpr(expr: ast.CreateArrayExpr, promise: PromiseInline | undefined): GeneratorNode {
+        // declare var: const array = [default: withFn ? expr.default(i) : expr.default]
+        // declare var: size = expr.size
+
+        let def;
+        const t = this.srv.TypeService.getExpressionType(expr.size);
+        if (expr.withFn) {
+            if (!(this.srv.TypeService.isValidCreateArrayFnTy(t) && !isErrorTy(t.ret)))
+                throw new Error('Not valid create array fn');
+
+            def = this.createTempVar('create_array_fn', t.ret, expr);
+        } else {
+            def = this.expr(expr.default, promise);
+        }
+
+        return expandToNode`((as const ${t}) ${def})`;
+    }
+
+    private castExpr(expr: ast.CastExpr, promise: PromiseInline | undefined): GeneratorNode {
         const e = this.expr(expr.expr, promise);
 
         const fromT = this.srv.TypeService.getExpressionType(expr.expr);
@@ -1607,27 +1672,6 @@ class VerifiableBuilder {
         if (typesCompatible(fromT, toT)) {
             return e;
         }
-
-        // // key: from, value: to
-        // castMatrix: {
-        //     unit: [],
-        //     bool: [],
-        //     char: integers,
-        //     u8: numerics,
-        //     u16: numerics,
-        //     u32: numerics,
-        //     u64: numerics,
-        //     u128: numerics,
-        //     i8: numerics,
-        //     i16: numerics,
-        //     i32: numerics,
-        //     i64: numerics,
-        //     i128: numerics,
-        //     usize: numerics,
-        //     isize: numerics,
-        //     f32: [...integers, ...floats],
-        //     f64: [...integers, ...floats],
-        // }
 
         // float to float
         if (this.srv.TypeService.isPrimitiveType(fromT, 'f32', 'f64') && this.srv.TypeService.isPrimitiveType(toT, 'f32', 'f64')) {
@@ -2040,6 +2084,8 @@ export class UncachedVerificationService implements VerificationService {
             if (!node)
                 continue;
 
+            // TODO: continue of it didn't contribute to the vp node at all
+
             let realName, ty;
             if (ast.isAssignmentStmt(node)) {
 
@@ -2066,7 +2112,7 @@ export class UncachedVerificationService implements VerificationService {
             const formatted = this.z3ValueToString(parsed, ty);
 
             counterExampleTrace.push({
-                explanation: `Counterexample for ${realName}, value: ${formatted}`,
+                explanation: `${realName} = ${formatted}`,
                 value: parsed,
                 node,
             });

@@ -115,7 +115,7 @@ export interface ConstEvaluator {
     evaluateLiteral(l: ast.CharLiteral): ConstCharValue;
     evaluateLiteral(l: ast.Literal): ConstValue | null;
 
-    evaluateArraySizeExpression(e: ast.ArraySizeExpression): ConstIntegerValue | null;
+    evaluateArraySizeExpr(e: ast.ArraySizeExpr): ConstIntegerValue | null;
 
     evaluateConstExpr(e: ast.Expression): ConstValue | null;
 }
@@ -185,7 +185,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
         return null;
     }
 
-    public evaluateArraySizeExpression(e: ast.ArraySizeExpression): ConstIntegerValue | null {
+    public evaluateArraySizeExpr(e: ast.ArraySizeExpr): ConstIntegerValue | null {
         const t = ast.isTySpec(e.subject) ?
             this.services.TypeService.getTySpecType(e.subject) :
             this.services.TypeService.getExpressionType(e.subject);
@@ -210,8 +210,8 @@ export class UncachedConstEvaluator implements ConstEvaluator {
     public evaluateConstExpr(e: ast.Expression): ConstValue | null {
         if (ast.isLiteral(e)) {
             return this.evaluateLiteral(e);
-        } else if (ast.isArraySizeExpression(e)) {
-            return this.evaluateArraySizeExpression(e);
+        } else if (ast.isArraySizeExpr(e)) {
+            return this.evaluateArraySizeExpr(e);
         } else if (ast.isPromiseCheckExpr(e)) {
             // TODO: eval promise check at compile time
             return null;
@@ -229,7 +229,7 @@ export class UncachedConstEvaluator implements ConstEvaluator {
                     const exhaust: never = e.operator;
                     return exhaust;
             }
-        } else if (ast.isCastExpression(e)) {
+        } else if (ast.isCastExpr(e)) {
             const exp = this.evaluateConstExpr(e.expr);
 
             if (!exp)
@@ -395,8 +395,8 @@ export class CachedConstEvaluator implements ConstEvaluator {
         return this.exprCache.get(l, () => this.uncached.evaluateLiteral(l)) as ConstValue | null;
     }
 
-    evaluateArraySizeExpression(e: ast.ArraySizeExpression) {
-        return this.exprCache.get(e, () => this.uncached.evaluateArraySizeExpression(e)) as ConstIntegerValue | null;
+    evaluateArraySizeExpr(e: ast.ArraySizeExpr) {
+        return this.exprCache.get(e, () => this.uncached.evaluateArraySizeExpr(e)) as ConstIntegerValue | null;
     }
 
     evaluateConstExpr(e: ast.Expression) {

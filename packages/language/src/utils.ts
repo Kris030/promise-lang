@@ -13,7 +13,7 @@ export const parseIntLit = (il: ast.IntLiteral): {
     num: bigint;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as an int literal
-    const [_, neg, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)!;
+    const [_, neg, num, type] = ast.PromiseLangTerminals.IntLiteralTerm.exec(il.val)! as (string | undefined)[];
 
     if (!num)
         throw Error('int lit unmatched??');
@@ -33,7 +33,7 @@ export const parseFloatLit = (fl: ast.FloatLiteral): {
     neg: boolean;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as a float literal
-    const [_, neg1, whole1, frac, type1, neg2, whole2, type2] = ast.PromiseLangTerminals.FloatLiteralTerm.exec(fl.val)!;
+    const [, neg1, whole1, frac, type1, neg2, whole2, type2] = ast.PromiseLangTerminals.FloatLiteralTerm.exec(fl.val)! as (string | undefined)[];
 
     const whole = whole1 ?? whole2;
     const neg = neg1 !== undefined || neg2 !== undefined;
@@ -62,9 +62,9 @@ export const parseStrLit = (sl: ast.StringLiteral): {
     binary: Uint32Array<ArrayBuffer>;
 } => {
     // has to succeed, otherwise it couldn't have been parsed as a float literal
-    const [_, modifier, value] = ast.PromiseLangTerminals.StringLiteralTerm.exec(sl.val)!;
+    const [_, modifier, value] = ast.PromiseLangTerminals.StringLiteralTerm.exec(sl.val)! as (string | undefined)[];
 
-    if (!value)
+    if (typeof value !== 'string')
         throw Error('str lit unmatched??');
 
     let str = '';
@@ -74,8 +74,8 @@ export const parseStrLit = (sl: ast.StringLiteral): {
     }
 
     return {
-        modifiers: modifier ?? '',
         binary: new Uint32Array(new TextEncoder().encode(str)),
+        modifiers: modifier ?? '',
     };
 };
 
@@ -112,6 +112,7 @@ export const getIntTypeBits = (t: BuiltinIntegerTypeNames): 8 | 16 | 32 | 64 | 1
 
 export const getIntTypeRange = (t: BuiltinIntegerTypeNames): [bigint, bigint] => {
     const b = getIntTypeBits(t);
+
     if (isSignedIntegerTypeName(t)) {
         const m = 1n << BigInt(b - 1);
         return [-m, m - 1n];
@@ -151,7 +152,7 @@ export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: b
     return `${lt}/${gt}`;
 };
 
-export function promiseToString(p: ast.PromiseAttachment | GeneratedPromiseAttachment): string {
+export const promiseToString = (p: ast.PromiseAttachment | GeneratedPromiseAttachment) => {
     if ('$type' in p)
         return p.$cstNode?.text ?? '[NO TEXT]';
 

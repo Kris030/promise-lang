@@ -17,7 +17,6 @@ export function registerValidationChecks(services: PromiseLangServices) {
         StructDeclaration: [
             validator.validateNoStructMemberLoops,
             validator.validateStructMemberNames,
-            validator.validateNoDeclDuplication,
         ],
         StructLiteral: [
             validator.validateStructLiteralMembers,
@@ -37,7 +36,6 @@ export function registerValidationChecks(services: PromiseLangServices) {
             validator.validateNoNativeFunctionsOutsideBuiltins,
             validator.validateNoEffectfulCallInPureContext,
             validator.validateFunctionHasReturn,
-            validator.validateNoDeclDuplication,
             validator.validateNoUnusedVariables,
             validator.validateAllPathsReturn,
             validator.validateNoDeadCode,
@@ -53,7 +51,6 @@ export function registerValidationChecks(services: PromiseLangServices) {
         NamedPromiseDeclaration: [
             validator.validateNoEffectfulCallInPureContext,
             validator.validatePromiseExprIsBool,
-            validator.validateNoDeclDuplication,
         ],
         CallExprSuffix: [
             validator.validateCallExpressionArgTypes,
@@ -73,7 +70,13 @@ export function registerValidationChecks(services: PromiseLangServices) {
         ],
         AssertStmt: [
             validator.validateAssertStmtBool,
-        ]
+        ],
+        Module: [
+            validator.validateUniqueTopLevelDeclNames,
+        ],
+        CreateArrayExpr: [
+            validator.validateCreateArrayWithFnType,
+        ],
     };
 
     registry.register(fastChecks, validator);
@@ -570,5 +573,26 @@ export class PromiseLangValidator {
         if (!this.services.TypeService.isPrimitiveType(this.services.TypeService.getExpressionType(stmt.expr), 'bool')) {
             accept('error', 'assert statement expression is non-boolean', { node: stmt.expr, });
         }
+    }
+
+    validateUniqueTopLevelDeclNames(m: ast.Module, accept: ValidationAcceptor) {
+        const s = new Set();
+
+        for (const d of m.declarations) {
+            if (s.has(d.name)) {
+                accept('error', 'Duplicate declaration', { node: d, property: 'name', });
+            } else
+                s.add(d.name);
+        }
+    }
+
+    validateCreateArrayWithFnType(c: ast.CreateArrayExpr, accept: ValidationAcceptor) {
+        if (!c.withFn)
+            return;
+
+        const t = this.services.TypeService.getExpressionType(c.default);
+
+        if (!this.services.TypeService.isValidCreateArrayFnTy(t))
+            accept('error', 'create_array_fn requires (idx: usize) -> T', { node: c.default });
     }
 }

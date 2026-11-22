@@ -88,7 +88,7 @@ export class PromiseLangSemanticTokenProvider extends LangiumGrammarSemanticToke
             return;
         }
 
-        if (ast.isArraySizeExpression(node) && node.memberRef) {
+        if (ast.isArraySizeExpr(node) && node.memberRef) {
             acceptor({
                 node,
                 property: 'memberRef',

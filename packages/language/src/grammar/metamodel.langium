@@ -211,17 +211,19 @@ interface BinaryExpr extends Expression {
     right: Expression;
 }
 
-interface CastExpression extends Expression {
+interface CastExpr extends Expression {
     expr: Expression;
     to: TySpec;
 }
 
 // TODO: memberRef: @StructMemberDeclaration
-interface ArraySizeExpression extends Expression {
+interface ArraySizeExpr extends Expression {
     subject: Expression | TySpec;
     memberRef?: @StructMemberDeclaration;
 }
 
 interface CreateArrayExpr extends Expression {
     default: Expression;
+    size: Expression;
+    withFn: boolean;
 }

@@ -51,7 +51,7 @@ export class PromiseLangScopeProvider extends DefaultScopeProvider {
         // }
 
         // array_size(<expr/type>::member)
-        if (context.property === 'memberRef' && ast.isArraySizeExpression(cont)) {
+        if (context.property === 'memberRef' && ast.isArraySizeExpr(cont)) {
             const ty = ast.isTySpec(cont.subject) ?
                 this.services.TypeService.getTySpecType(cont.subject) :
                 this.services.TypeService.getExpressionType(cont.subject);

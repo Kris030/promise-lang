@@ -60,11 +60,11 @@ infix BinaryExpr on PostfixExpr returns BinaryExpr:
 PrimaryExpr returns Expression:
     PromiseSubjectReference |
     ElementReferenceExpr    |
-    ArraySizeExpression     |
     '(' Expression ')'      |
     PromiseCheckExpr        |
     CreateArrayExpr         |
-    CastExpression          |
+    ArraySizeExpr           |
+    CastExpr                |
     Literal
 ;
 
@@ -142,7 +142,7 @@ PromiseCheckExpr returns PromiseCheckExpr:
     '#' var=ElementReferenceExpr ('?' promises+=PromiseAttachment)+
 ;
 
-ArraySizeExpression returns ArraySizeExpression:
+ArraySizeExpr returns ArraySizeExpr:
     'array_size' '(' (
         (
             (subject=Expression) | 
@@ -154,9 +154,9 @@ ArraySizeExpression returns ArraySizeExpression:
 ;
 
 CreateArrayExpr returns CreateArrayExpr:
-    'create_array' '(' (default=Expression) ')'
+    ('create_array' | (withFn?='create_array_fn')) '(' default=Expression size=Expression ')'
 ;
 
-CastExpression returns CastExpression:
+CastExpr returns CastExpr:
     'cast' '(' expr=Expression ',' to=TySpec ')'
 ;

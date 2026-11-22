@@ -23,6 +23,8 @@ export const isErrorTy = (ty: Type): ty is ErrorType => ty._ty === 'error';
 export type PrimitiveType<N extends BuiltinTypeNames = BuiltinTypeNames> =
     StructType & { ref: { name: N; members: []; } };
 
+export type CreateArrayFnTy = FunctionType & { params: [PrimitiveType<'usize'>]; };
+
 export interface TypeService {
     isPrimitiveType(t: Type): t is PrimitiveType;
     isPrimitiveType<P extends BuiltinTypeNames[]>(t: Type, ...primitives: P):
@@ -40,6 +42,8 @@ export interface TypeService {
     getCallableType(fn: ast.Callable): FunctionType;
 
     canCast(from: Type, to: Type): boolean;
+
+    isValidCreateArrayFnTy(t: Type): t is CreateArrayFnTy;
 
     get builtins(): {
         readonly all: {
@@ -158,11 +162,11 @@ class UncachedTypeService implements TypeService {
 
         /**/ if (ast.isPromiseSubjectReference(expr)) t = this.getPromiseSubjectReferenceType(expr);
         else if (ast.isElementReferenceExpr(expr)) t = this.getElementReferenceExprType(expr);
-        else if (ast.isArraySizeExpression(expr)) t = this.builtins.all.usize;
+        else if (ast.isArraySizeExpr(expr)) t = this.builtins.all.usize;
         else if (ast.isPromiseCheckExpr(expr)) t = this.getPromiseCheckExprType(expr);
         else if (ast.isPrefixUnaryExpr(expr)) t = this.getPrefixUnaryExprType(expr);
         else if (ast.isCreateArrayExpr(expr)) t = this.getCreateArrayExprType(expr);
-        else if (ast.isCastExpression(expr)) t = this.getCastExpressionType(expr);
+        else if (ast.isCastExpr(expr)) t = this.getCastExprType(expr);
         else if (ast.isPostfixExpr(expr)) t = this.getPostfixExprType(expr);
         else if (ast.isBinaryExpr(expr)) t = this.getBinaryExprType(expr);
         else if (ast.isLiteral(expr)) t = this.getLiteralType(expr);
@@ -213,8 +217,12 @@ class UncachedTypeService implements TypeService {
     getCreateArrayExprType(expr: ast.CreateArrayExpr): Type {
         const t = this.getExpressionType(expr.default);
 
-        if (isFunctionTy(t) && t.params.length === 1 && this.isPrimitiveType(t.params[0], 'usize')) {
-            return { _ty: 'array', elem: t.ret };
+        if (expr.withFn) {
+            if (this.isValidCreateArrayFnTy(t)) {
+                return { _ty: 'array', elem: t.ret };
+            } else {
+                return { _ty: 'error' };
+            }
         }
 
         return { _ty: 'array', elem: t };
@@ -246,7 +254,7 @@ class UncachedTypeService implements TypeService {
         return from.ref.name === 'unit' ? false : typeIn(to, this.builtins.castMatrix[from.ref.name] as Type[]);
     }
 
-    private getCastExpressionType(cast: ast.CastExpression): Type {
+    private getCastExprType(cast: ast.CastExpr): Type {
         return this.canCast(this.getExpressionType(cast.expr), this.getTySpecType(cast.to)) ?
             this.getTySpecType(cast.to) :
             { _ty: 'error' };
@@ -556,6 +564,10 @@ class UncachedTypeService implements TypeService {
                 : this.builtins.all.bool,
             effectful: isFunc && fn.effectful
         };
+    }
+
+    isValidCreateArrayFnTy(t: Type): t is CreateArrayFnTy {
+        return isFunctionTy(t) && t.params.length > 1 && this.isPrimitiveType(t.params[0], 'usize');
     }
 }
 
