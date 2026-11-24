@@ -371,8 +371,8 @@ type StructTypeDeclared = {
 };
 
 type PromiseInline = {
+    memberRefHint: ast.Expression | GeneratorNode | undefined;
     args: Map<ast.ReferableDecl, ast.Expression>;
-    subjectExpr: ast.Expression | undefined;
     subject: GeneratorNode;
 };
 
@@ -897,24 +897,64 @@ class VerifiableBuilder {
         return s;
     }
 
-    private createTempVar(name: string, t: Exclude<Type, ErrorType>, astNode: ast.Element, initial?: ast.Expression | GeneratorNode) {
+    private varPromises(v: GeneratorNode, ty: Type): GeneratorNode | undefined {
+        const f = (ty: Type, subject: GeneratorNode): GeneratorNode[] => {
+            if (isErrorTy(ty))
+                return [];
 
-        const l = astNode.$cstNode?.range.start.line;
-        const c = astNode.$cstNode?.range.start.character;
-        const nameN = `${name}@${l}_${c}`;
-
-        let promises;
-        if (t.promises && t.promises.length > 0) {
-            const n = expandToNode`${nameN}`;
-
-            const ps = t.promises
-                .map(p => this.applyPromise(p, n, t, undefined))
+            const ps: GeneratorNode[] = (ty.promises ?? [])
+                .map(p => this.applyPromise(p, subject, ty, v))
                 .map(p => expandToNode`
                     (assert
                         ${p})`);
 
-            promises = expandToNode`${joinToNode(ps, { appendNewLineIfNotEmpty: true, })}`;
-        }
+            // primitives are leaves: fine, primitives don't have members
+            if (isStructTy(ty)) {
+                for (const m of ty.ref.members) {
+                    const mty = this.srv.TypeService.getReferableDeclType(m);
+
+                    const s: GeneratorNode = expandToNode`
+                        (${m.name}
+                            ${subject})`;
+
+                    ps.push(...f(mty, s));
+                }
+            } else if (isArrayTy(ty)) {
+                // TODO: array types not supported for nested promise asserts
+                return [];
+            } else if (isFunctionTy(ty)) {
+                // functions are leaves
+            } else {
+                const _exhaust: never = ty;
+                return _exhaust;
+            }
+
+            return ps;
+        };
+
+        const ps = f(ty, v);
+        if (ps.length === 0)
+            return undefined;
+
+        return expandToNode`${joinToNode(ps, { appendNewLineIfNotEmpty: true, })}`;
+    }
+
+    private createTempVar(
+        name: string,
+        t: Exclude<Type, ErrorType>,
+        astNode: ast.Element,
+        initial?: {
+            e: ast.Expression;
+            promise: PromiseInline | undefined;
+        } | GeneratorNode,
+    ) {
+
+        const l = astNode.$cstNode?.range.start.line;
+        const c = astNode.$cstNode?.range.start.character;
+        const nameN = `${name}@${l}_${c}`;
+        const ng = expandToNode`${nameN}`;
+
+        const promises = this.varPromises(ng, t);
 
         const ty = this.typeToSmtTy(t);
         let vDecl = expandToNode`
@@ -922,7 +962,7 @@ class VerifiableBuilder {
             ${promises}`;
 
         if (initial) {
-            const rhs = ast.isExpression(initial) ? this.expr(initial, undefined) : initial;
+            const rhs = 'promise' in initial ? this.expr(initial.e, initial.promise) : initial;
             const initialization = expandToNode`
                 (=
                     ${nameN}
@@ -969,18 +1009,7 @@ class VerifiableBuilder {
 
         const name = this.updateSsa(decl);
 
-        let promises;
-        if (t.promises && t.promises.length > 0) {
-            const n = expandToNode`${name}`;
-
-            const ps = t.promises
-                .map(p => this.applyPromise(p, n, t, undefined))
-                .map(p => expandToNode`
-                    (assert
-                        ${p})`);
-
-            promises = expandToNode`${joinToNode(ps, { appendNewLineIfNotEmpty: true, })}`;
-        }
+        const promises = this.varPromises(expandToNode`${name}`, t);
 
         const ty = this.typeToSmtTy(t);
         const vDecl = expandToNode`
@@ -1019,17 +1048,7 @@ class VerifiableBuilder {
         if (isErrorTy(t))
             throw new Error('Error type found in assignment statement');
 
-        let promises;
-        if (t.promises && t.promises.length > 0) {
-            const nv = expandToNode`${newVarName}`;
-
-            const ps = t.promises.map(p => this.applyPromise(p, nv, t, undefined));
-            promises = expandToNode`${joinToNode(ps, {
-                appendNewLineIfNotEmpty: true,
-                prefix: '(assert ',
-                suffix: ')',
-            })}`;
-        }
+        const promises = this.varPromises(expandToNode`${newVarName}`, t);
 
         const ty = this.typeToSmtTy(t);
         const decl = expandToNode`
@@ -1213,7 +1232,7 @@ class VerifiableBuilder {
         p: ast.PromiseAttachment | GeneratedPromiseAttachment,
         subject: GeneratorNode,
         subjectType: Type,
-        subjectExpr: ast.Expression | undefined,
+        memberRefHint: ast.Expression | GeneratorNode | undefined,
     ): GeneratorNode {
         if (!ast.isPromiseAttachment(p)) {
 
@@ -1237,7 +1256,7 @@ class VerifiableBuilder {
 
         const att = p.attachment;
         if (ast.isAnonymPromiseAttachment(att)) {
-            const e = this.expr(att.expr, { subject, subjectExpr, args: new Map(), });
+            const e = this.expr(att.expr, { subject, memberRefHint, args: new Map(), });
 
             return expandToNode`
                 ; anonym promise: ${att.$cstNode?.text}
@@ -1254,7 +1273,7 @@ class VerifiableBuilder {
             new Map();
 
         const promise = {
-            subjectExpr,
+            memberRefHint,
             subject,
             args,
         };
@@ -1752,11 +1771,19 @@ class VerifiableBuilder {
             throw new Error('element reference without a referable declaration');
 
         if (ast.isStructMemberDeclaration(ref)) {
-            const c = promise?.subjectExpr?.$container;
-            if (ast.isStructLiteralMember(c)) {
-                const m = c.$container.members.find(m => m.member.ref === ref);
-                if (m) // TODO: recomputing with eff fns problem?
-                    return this.expr(m.value, promise);
+            const mrh = promise?.memberRefHint;
+
+            if (ast.isExpression(mrh)) {
+                const c = mrh.$container;
+                if (ast.isStructLiteralMember(c)) {
+                    const m = c.$container.members.find(m => m.member.ref === ref);
+                    if (m) // TODO: recomputing with eff fns problem?
+                        return this.expr(m.value, promise);
+                }
+            } else if (mrh) {
+                return expandToNode`
+                            (${ref.name}
+                                ${mrh})`;
             }
 
             throw new Error('struct member references are handled in postfix expressions, not here');
@@ -1778,7 +1805,21 @@ class VerifiableBuilder {
         if (v)
             return expandToNode`${v}`;
 
-        throw new Error('element reference without a variable or promise argument');
+        if (promise && this.vp.point.t === 'param') {
+            const p = this.vp.point.node.$container;
+            if (!ast.isCallExprSuffix(p))
+                throw new Error('???');
+
+            const fn = p.$container.left as ast.ElementReferenceExpr;
+            const pIdx = (fn.element.ref as ast.Callable).parameters.findIndex(p => p === ref);
+
+            // TODO: mutual recursion...?
+            const e = this.expr(p.args[pIdx], promise);
+            return e;
+        }
+
+        const et = this.srv.TypeService.getReferableDeclType(ref);
+        throw new Error(`element reference (${ref.name}: ${typeToString(et)}) without a variable or promise argument`);
     }
 
     private postFixExpr(expr: ast.PostfixExpr, promise: PromiseInline | undefined): GeneratorNode {
@@ -2335,6 +2376,6 @@ function findLeftMostVar(stmt: ast.AssignmentStmt): ast.VariableDeclaration | as
     return leftMost;
 }
 
-// TODO: verify type has valid values (Dafny witness?)
+// TODO: verify type has valid values (Dafny witness?) / function arguments can be provided
 // TODO: unreachability
 // TODO: in the counterexample trace filter to only relevant variables

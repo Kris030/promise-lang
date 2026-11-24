@@ -98,26 +98,6 @@ export class PromiseLangValidator {
         this.services = services;
     }
 
-    validateNoDeclDuplication(
-        d: ast.StructDeclaration | ast.FunctionDefinition | ast.NamedPromiseDeclaration,
-        accept: ValidationAcceptor
-    ): void {
-        const module = AstUtils.getContainerOfType(d, ast.isModule);
-
-        // if (!d.$document)
-        if (!module)
-            return;
-
-        const dupl = AstUtils.streamAllContents(module) //d.$document.parseResult.value)
-            .filter(n => n.$type === d.$type)
-            .find(n => n !== d && (n as typeof d).name === d.name);
-
-        if (dupl) {
-            const ty = d.$type === 'StructDeclaration' ? 'struct' : (d.$type === 'FunctionDefinition' ? 'function' : 'promise');
-            accept('error', `duplicate ${ty} declaration`, { node: d });
-        }
-    }
-
     validateNoStructMemberLoops(initialStruct: ast.StructDeclaration, accept: ValidationAcceptor): void {
         const alreadyVisitedStructs = new Set<ast.StructDeclaration>();
         const toBeProcessedStructs: ast.StructDeclaration[] = [initialStruct];
