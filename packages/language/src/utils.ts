@@ -152,7 +152,7 @@ export const getVerificationPointPostLabeler = (v: VerificationPoint, escaped: b
     return `${lt}/${gt}`;
 };
 
-export const promiseToString = (p: ast.PromiseAttachment | GeneratedPromiseAttachment) => {
+export const promiseToString = (p: ast.PromiseAttachment | GeneratedPromiseAttachment): string => {
     if ('$type' in p)
         return p.$cstNode?.text ?? '[NO TEXT]';
 
@@ -171,6 +171,8 @@ export const promiseToString = (p: ast.PromiseAttachment | GeneratedPromiseAttac
             return `{ ${min} <= $ && $ <= ${max} }`;
 
         case 'assert': return `{ $ }`;
+
+        case 'assign-promise-on-parent': return promiseToString(p.original);
 
         default:
             const _exhaust: never = k;

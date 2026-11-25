@@ -65,6 +65,13 @@ export type GeneratedPromiseAttachment = {
     e: ast.BinaryExpr;
 } | {
     kind: 'assert';
+} | {
+    // a.b = ...; when a's struct decl has promise
+    kind: 'assign-promise-on-parent',
+    path: ({ member: ast.StructMemberDeclaration; } | { idx: ast.Expression; })[];
+    original: VerificationPoint['promises'][number];
+    replaceRefs?: ast.ElementReferenceExpr[];
+    stmt: ast.AssignmentStmt;
 };
 
 export type ParsedZ3Value = boolean | number | bigint | string | ParsedZ3Value[] | { [key: string]: ParsedZ3Value };
@@ -111,9 +118,11 @@ type ImmVP = Omit<VerificationPoint, 'fn'>;
 class VerificationPointBuilder {
 
     private readonly srv: PromiseLangServices;
+    private readonly fn: ast.FunctionDefinition;
 
-    constructor(services: PromiseLangServices) {
+    constructor(services: PromiseLangServices, fn: ast.FunctionDefinition) {
         this.srv = services;
+        this.fn = fn;
     }
 
     private getVP4CallExprSuffix(e: ast.CallExprSuffix): ImmVP[] {
@@ -198,17 +207,121 @@ class VerificationPointBuilder {
         return [];
     }
 
-    private getVP4AssignmentStmt(e: ast.AssignmentStmt): ImmVP[] {
-        const t = this.srv.TypeService.getExpressionType(e.left);
+    private getVP4AssignmentStmt(stmt: ast.AssignmentStmt): ImmVP[] {
+        const ps: ImmVP[] = [];
+
+        const t = this.srv.TypeService.getExpressionType(stmt.left);
 
         if (!isErrorTy(t) && t.promises) {
-            return [{
-                point: { t: 'assign', node: e.val, },
-                promises: t.promises,
-            }];
+            const memAccSuffix = ast.isPostfixExpr(stmt.left) && ast.isMemberAccessSuffix(stmt.left.suffix);
+
+            if (!memAccSuffix) {
+                ps.push({
+                    point: { t: 'assign', node: stmt.val, },
+                    promises: t.promises,
+                });
+            } else {
+                const sty = this.srv.TypeService.getExpressionType(stmt.left);
+                if (isStructTy(sty)) {
+                    const nonSelfRefs = [
+                        ...(t.promises ?? []).filter(p =>
+                            AstUtils.streamAllContents(p)
+                                .filter(ast.isElementReferenceExpr)
+                                .map(r => r.element.ref)
+                                .filter(ast.isStructMemberDeclaration)
+                                .isEmpty()
+                        ),
+                    ];
+
+                    if (nonSelfRefs.length !== 0) {
+                        ps.push({
+                            point: { t: 'assign', node: stmt.val, },
+
+                            // only non self referential ones
+                            promises: nonSelfRefs,
+                        });
+                    }
+                }
+            }
         }
 
-        return [];
+        const path: (GeneratedPromiseAttachment & { kind: 'assign-promise-on-parent' })['path'] = [];
+        let v: ast.Expression = stmt.left;
+        while (true) {
+            if (ast.isElementReferenceExpr(v)) {
+                const eref = v.element.ref;
+
+                if (ast.isVariableDeclaration(eref) || ast.isParameterDeclaration(eref)) {
+                    break;
+                } else if (ast.isStructMemberDeclaration(eref))
+                    throw new Error(`Can't directly refer to struct member ${eref.$container.name}.${eref.name}`);
+                else // TODO: callable
+                    throw new Error(`Callable???`);
+            } else if (ast.isPostfixExpr(v)) {
+                if (ast.isMemberAccessSuffix(v.suffix)) {
+                    if (!v.suffix.member.ref)
+                        throw new Error('???');
+
+                    path.push({ member: v.suffix.member.ref, });
+                } else if (ast.isIndexExprSuffix(v.suffix)) {
+                    path.push({ idx: v.suffix.idx, });
+                } else
+                    throw new Error('Other suffixes not implemented, error to avoid infinite loop');
+                v = v.left;
+            } else
+                throw new Error('Impossible left hand side');
+
+            const t = this.srv.TypeService.getExpressionType(v);
+            if (isErrorTy(t))
+                break;
+
+            if (t.promises) {
+                ps.push({
+                    point: { t: 'assign', node: stmt.val, },
+                    promises: t.promises.map(original => ({
+                        kind: 'assign-promise-on-parent',
+                        path: [...path],
+                        original,
+                        stmt,
+                    })),
+                });
+            }
+
+            if (!isStructTy(t))
+                continue;
+
+            const promises: GeneratedPromiseAttachment[] =
+                t.ref.members.flatMap(m => m.ty.promises.map(p => p.attachment))
+                    .flatMap(p => {
+                        const selfRefs = [
+                            ...AstUtils.streamAllContents(p)
+                                .filter(ast.isElementReferenceExpr)
+                                .filter(r => ast.isStructMemberDeclaration(r.element.ref))
+                                .filter(r => t.ref.members.includes(r.element.ref as ast.StructMemberDeclaration)),
+                        ];
+
+                        if (selfRefs.length === 0)
+                            return [];
+
+                        return [{
+                            kind: 'assign-promise-on-parent',
+                            original: p.$container,
+                            replaceRefs: selfRefs,
+                            path: [...path],
+                            stmt,
+                        } satisfies GeneratedPromiseAttachment];
+                    });
+
+            if (promises.length === 0)
+                continue;
+
+            ps.push({
+                point: { t: 'assign', node: stmt.val, },
+                promises,
+            });
+        }
+
+        return ps;
     }
 
     private getVP4StructLiteralMember(e: ast.StructLiteralMember): ImmVP[] {
@@ -353,7 +466,9 @@ class VerificationPointBuilder {
         return [];
     }
 
-    public getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
+    public getVerificationPoints(): VerificationPoint[] {
+
+        const fn = this.fn;
 
         // TODO: optimize
         return AstUtils.streamAllContents(fn)
@@ -573,8 +688,7 @@ class VerifiableBuilder {
 
         return expandToNode`
             ; verification point promise assertions
-            ${this.ands(asserts, 'or')}
-        `;
+            ${this.ands(asserts, 'or')}`;
     }
 
     private stmt(stmt: ast.Statement): GeneratorNode | Flow | undefined {
@@ -1057,10 +1171,44 @@ class VerifiableBuilder {
 
         this.varDecls.push(decl);
 
-        return expandToNode`
-            (=
-                ${lhs}
-                ${rhs})`;
+        if (!ast.isPostfixExpr(stmt.left)) {
+            return expandToNode`
+                (=
+                    ${lhs}
+                    ${rhs})`;
+        }
+
+        if (ast.isMemberAccessSuffix(stmt.left.suffix)) {
+            if (!isStructTy(t))
+                throw new Error('???');
+
+            const updatedMem = stmt.left.suffix.member.ref;
+
+            const members = t.ref.members
+                .filter(m => m !== updatedMem)
+                .map(m => expandToNode`
+                    (=
+                        (${m.name} ${newVarName})
+                        (${m.name} ${oldName}))`);
+
+            const update = expandToNode`
+                (=
+                    ${lhs}
+                    ${rhs})`;
+
+            return this.ands([update, ...members ?? []]);
+        } else if (ast.isIndexExprSuffix(stmt.left.suffix)) {
+            const idx = this.expr(stmt.left.suffix.idx, undefined);
+            return expandToNode`
+                (=
+                    ${newVarName}
+                    (store
+                        ${oldName}
+                        ${idx}
+                        ${rhs}))`;
+        }
+
+        throw new Error('???');
     }
 
     private applyDivByZeroPromise(subject: GeneratorNode, subjectType: Type): GeneratorNode {
@@ -1248,6 +1396,8 @@ class VerifiableBuilder {
 
                 case 'assert': return this.applyAssertPromie(p, subject);
 
+                case 'assign-promise-on-parent': return this.applyAssignPromiseOnParentPromise(p, subject, subjectType);
+
                 default:
                     const _exhaust: never = k;
                     return _exhaust;
@@ -1282,6 +1432,55 @@ class VerifiableBuilder {
         return expandToNode`
             ; named promise: ${att.$cstNode?.text}
             ${e}`;
+    }
+
+    private applyAssignPromiseOnParentPromise(
+        p: GeneratedPromiseAttachment & { kind: "assign-promise-on-parent"; },
+        subject: GeneratorNode,
+        subjectType: Type,
+    ): GeneratorNode {
+        const lmost = findLeftMostVar(p.stmt);
+
+        const t = this.srv.TypeService.getReferableDeclType(lmost);
+        if (!isStructTy(t))
+            throw new Error('Too complex :(');
+
+        const afterName = expandToNode`@@after@${p.stmt.$cstNode?.range.start.line}_${p.stmt.$cstNode?.range.start.character}@@`;
+        let s: GeneratorNode = afterName;
+        for (const pe of p.path) {
+            if (!('member' in pe))
+                throw new Error('Too complex :((');
+
+            s = expandToNode`
+                    (${pe.member.name}
+                        ${s})`;
+        }
+
+        const ap = this.applyPromise(p.original, s, subjectType, afterName);
+
+        const lmostN = this.varToLatestSsaName.get(lmost);
+        const mems = new Map(t.ref.members.map(m => {
+            const pp = p.path[0];
+            if (!('member' in pp))
+                throw new Error(':((');
+
+            const v = m === pp.member ?
+                subject :
+                expandToNode`
+                    (${m.name}
+                        ${lmostN})`;
+
+            return [m, v];
+        }));
+
+        const recreatedStruct = this.structLiteralExprWithoutAst(t.ref, mems, undefined);
+
+        const aa = expandToNode`
+            (let ((${afterName}
+                    ${recreatedStruct}))
+                ${ap})`;
+
+        return aa;
     }
 
     private floatPrefixUnaryExpr(e: GeneratorNode, op: ast.PrefixUnaryExpr['operator']): GeneratorNode {
@@ -1490,7 +1689,7 @@ class VerifiableBuilder {
         throw new Error(`Unsupported type for binary operation(${expr.operator}): ${typeToString(t)}`);
     }
 
-    public literalExprToSmtLib(expr: ast.Literal, promise: PromiseInline | undefined): GeneratorNode {
+    public literalExpr(expr: ast.Literal, promise: PromiseInline | undefined): GeneratorNode {
         if (ast.isIntLiteral(expr)) {
             const num = this.srv.ConstEvaluator.evaluateLiteral(expr).val;
             const t = this.srv.TypeService.getExpressionType(expr);
@@ -1524,23 +1723,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isStructLiteral(expr)) {
-            if (!expr.ty.ref)
-                throw new Error('struct literal type not found');
-
-            // surrounding it with parentheses would result in: invalid function application, arguments missing
-            if (expr.ty.ref.name === 'unit')
-                return expandToNode`mk-unit`;
-
-            const constructor = this.structDecls.get(expr.ty.ref)?.constructor ?? null;
-
-            if (constructor === null)
-                throw new Error(`struct literal type not declared: ${expr.ty.ref.name}`);
-
-            const members = expr.members.map(m => this.expr(m.value, promise));
-
-            return expandToNode`
-                (${constructor}
-                    ${joinToNode(members, { appendNewLineIfNotEmpty: true, })})`;
+            return this.structLiteralExpr(expr, promise);
         }
 
         if (ast.isArrayLiteral(expr)) {
@@ -1597,6 +1780,42 @@ class VerifiableBuilder {
         throw new Error(`Unsupported literal type: ${expr.$type}`);
     }
 
+    private structLiteralExprWithoutAst(
+        ty: ast.StructDeclaration,
+        members: Map<ast.StructMemberDeclaration, ast.Expression | GeneratorNode>,
+        promise: PromiseInline | undefined,
+    ): GeneratorNode {
+        const constructor = this.structDecls.get(ty)?.constructor ?? null;
+
+        if (constructor === null)
+            throw new Error(`struct literal type not declared: ${ty.name}`);
+
+        const mks = [...members.keys()];
+        if (mks.length !== ty.members.length || !ty.members.every(m => members.has(m)))
+            throw new Error('struct literal missing fields');
+
+        // in decl order
+        const mems = ty.members.map(m => {
+            const v = members.get(m)!;
+            return ast.isExpression(v) ? this.expr(v, promise) : v;
+        });
+
+        return expandToNode`
+            (${constructor}
+                ${joinToNode(mems, { appendNewLineIfNotEmpty: true, })})`;
+    }
+
+    private structLiteralExpr(expr: ast.StructLiteral, promise: PromiseInline | undefined): GeneratorNode {
+        if (!expr.ty.ref)
+            throw new Error('struct literal type not found');
+
+        // surrounding it with parentheses would result in: invalid function application, arguments missing
+        if (expr.ty.ref.name === 'unit')
+            return expandToNode`mk-unit`;
+
+        return this.structLiteralExprWithoutAst(expr.ty.ref, new Map(expr.members.map(m => [m.member.ref!, m.value])), promise);
+    }
+
     public expr(expr: ast.Expression, promise: PromiseInline | undefined): GeneratorNode {
 
         if (ast.isPrefixUnaryExpr(expr)) {
@@ -1608,7 +1827,7 @@ class VerifiableBuilder {
         }
 
         if (ast.isLiteral(expr)) {
-            return this.literalExprToSmtLib(expr, promise);
+            return this.literalExpr(expr, promise);
         }
 
         if (ast.isPromiseSubjectReference(expr)) {
@@ -2018,7 +2237,7 @@ export class UncachedVerificationService implements VerificationService {
     }
 
     getVerificationPoints(fn: ast.FunctionDefinition): VerificationPoint[] {
-        return new VerificationPointBuilder(this.srv).getVerificationPoints(fn);
+        return new VerificationPointBuilder(this.srv, fn).getVerificationPoints();
     }
 
     public async buildVerifiable(vp: VerificationPoint, options?: BuildVerifiableOptions): Promise<Verifiable> {
