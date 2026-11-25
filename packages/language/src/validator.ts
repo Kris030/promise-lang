@@ -348,23 +348,22 @@ export class PromiseLangValidator {
 
         const effectfulCtx = func && fn.effectful;
 
-        let noEffectfulCalls = false;
+        let hasEffectfulCalls = false;
         for (const call of AstUtils.streamAllContents(fn)) {
             if (!ast.isCallExprSuffix(call))
                 continue;
 
             const t = this.services.TypeService.getExpressionType(call.$container.left);
-            if (!isFunctionTy(t))
-                continue;
+            if (isFunctionTy(t) && t.effectful) {
+                hasEffectfulCalls = true;
 
-            if (!effectfulCtx && t.effectful) {
-                accept('error', 'effectful function called in pure context', { node: call.$container });
-                noEffectfulCalls = true;
+                if (!effectfulCtx)
+                    accept('error', 'effectful function called in pure context', { node: call.$container });
             }
         }
 
         // TODO: no workie
-        if (noEffectfulCalls && func && fn.effectful) {
+        if (effectfulCtx && !hasEffectfulCalls) {
             accept('warning', 'pure function declared effectful', { node: fn, keyword: 'eff' });
         }
     }
